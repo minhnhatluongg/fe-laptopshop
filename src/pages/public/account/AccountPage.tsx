@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
+import { SectionTitle } from "@/components/common/StoreSections";
 import { authApi } from "@/api/auth.api";
 import { fileApi } from "@/api/file.api";
 import { userAddressApi } from "@/api/userAddress.api";
 import { useConfirm } from "@/components/ui/ConfirmModal";
-import { getImageUrl, IMAGE_PLACEHOLDER } from "@/utils/image";
+import { getImageUrl } from "@/utils/image";
 import type { UserAddress, UserProfile } from "@/api/types";
 
 // ─── Layout wrapper ──────────────────────────────────────────────────────────
@@ -24,20 +25,20 @@ export function AccountLayout() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 lg:px-6">
-      <h1 className="text-title-sm font-bold text-gray-900 dark:text-white">Tài khoản</h1>
+      <SectionTitle label="Thành viên LaptopShop" title="Tài khoản của bạn" image="popout/office" />
 
       <div className="mt-6 flex flex-col gap-6 lg:flex-row">
         {/* Sidebar nav */}
-        <nav className="flex shrink-0 flex-row gap-1 overflow-x-auto rounded-2xl border border-gray-200 bg-white p-2 lg:w-52 lg:flex-col lg:overflow-visible dark:border-gray-800 dark:bg-white/[0.03]">
+        <nav aria-label="Tài khoản" className="flex flex-wrap gap-1 rounded-2xl border border-gray-200 bg-white p-2 lg:sticky lg:top-20 lg:w-56 lg:shrink-0 lg:flex-col lg:self-start dark:border-gray-800 dark:bg-gray-900">
           {navItems.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
               end={item.end}
               className={({ isActive }) =>
-                `rounded-lg px-4 py-2.5 text-theme-sm font-medium whitespace-nowrap transition-colors ${
+                `grow rounded-lg px-2 py-2.5 text-center text-xs font-medium whitespace-nowrap transition-colors sm:px-4 sm:text-sm lg:text-left ${
                   isActive
-                    ? "bg-brand-50 text-brand-500 dark:bg-brand-500/[0.12] dark:text-brand-400"
+                    ? "bg-brand-500 text-white"
                     : "text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/5"
                 }`
               }
@@ -148,13 +149,15 @@ export function ProfileTab() {
       <div className="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03]">
         <h2 className="mb-4 text-lg font-semibold text-gray-900 dark:text-white">Ảnh đại diện</h2>
         <div className="flex items-center gap-5">
-          <div className="relative">
-            <img
-              src={profile?.avatarUrl ? getImageUrl(profile.avatarUrl) : IMAGE_PLACEHOLDER}
-              onError={(e) => { (e.target as HTMLImageElement).src = IMAGE_PLACEHOLDER; }}
-              alt="Avatar"
-              className="h-24 w-24 rounded-full object-cover ring-2 ring-gray-200 dark:ring-gray-700"
-            />
+          <div className="relative grid size-20 shrink-0 place-items-center overflow-hidden rounded-full bg-brand-500 font-outfit text-3xl font-bold text-white sm:size-24">
+            {profile?.firstName?.[0]?.toUpperCase() || user?.fullName?.[0]?.toUpperCase() || "L"}
+            {profile?.avatarUrl && <img
+              key={profile.avatarUrl}
+              src={getImageUrl(profile.avatarUrl)}
+              onError={e => { e.currentTarget.hidden = true; }}
+              alt="Ảnh đại diện"
+              className="absolute inset-0 size-full object-cover"
+            />}
             {avatarUploading && (
               <div className="absolute inset-0 flex items-center justify-center rounded-full bg-black/50">
                 <span className="text-xs font-bold text-white">{avatarProgress}%</span>
@@ -296,7 +299,7 @@ export function ProfileTab() {
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <p className="text-theme-sm font-semibold text-gray-900 dark:text-white">
-                  {defaultAddr.recipientName}
+                  {defaultAddr.fullName ?? defaultAddr.recipientName}
                 </p>
                 <span className="rounded-full bg-brand-500 px-2 py-0.5 text-[10px] font-semibold text-white">Mặc định</span>
               </div>

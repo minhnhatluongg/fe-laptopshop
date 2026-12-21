@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { walletApi } from "@/api/wallet.api";
+import { loyaltyApi, type MyLoyalty } from "@/api/loyaltyTier.api";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import { RedeemResultModal, type RedeemResult } from "@/components/ui/RedeemResultModal";
@@ -7,9 +8,37 @@ import type { WalletDto, WalletTransactionDto, WalletTransactionType } from "@/a
 import { formatDateTime, formatVND } from "@/utils/format";
 import { cn } from "@/utils/cn";
 
+// ── Theme ví theo hạng thành viên ──────────────────────────────────────────────
+const TIER_ICONS = {
+  gem:    "M6 3h12l4 6-10 13L2 9z|M11 3 8 9l4 13 4-13-3-6|M2 9h20",
+  crown:  "M3 8l3.5 2.5L12 4l5.5 6.5L21 8l-2 11H5z|M5 19h14",
+  medal:  "M12 15a7 7 0 1 0 0-14 7 7 0 0 0 0 14z|M8.21 13.89 7 23l5-3 5 3-1.21-9.12",
+  shield: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z|M9 12l2 2 4-4",
+};
+type TierTheme = { gradient: string; icon: string; label: string };
+function tierTheme(name?: string): TierTheme {
+  const n = (name ?? "").toLowerCase();
+  if (n.includes("bạch") || n.includes("platinum") || n.includes("kim"))
+    return { gradient: "from-sky-400 via-cyan-500 to-indigo-600", icon: TIER_ICONS.gem, label: name ?? "Bạch Kim" };
+  if (n.includes("vàng") || n.includes("gold"))
+    return { gradient: "from-amber-400 via-amber-500 to-yellow-600", icon: TIER_ICONS.crown, label: name ?? "Vàng" };
+  if (n.includes("bạc") || n.includes("silver"))
+    return { gradient: "from-slate-400 via-slate-500 to-slate-600", icon: TIER_ICONS.medal, label: name ?? "Bạc" };
+  return { gradient: "from-orange-500 via-amber-700 to-orange-900", icon: TIER_ICONS.shield, label: name ?? "Đồng" };
+}
+function TierGlyph({ d, className }: { d: string; className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"
+      strokeLinecap="round" strokeLinejoin="round" className={className}>
+      {d.split("|").map((p, i) => <path key={i} d={p} />)}
+    </svg>
+  );
+}
+
 export default function WalletTab() {
   const { user } = useAuth();
   const [wallet, setWallet] = useState<WalletDto | null>(null);
+  const [loyalty, setLoyalty] = useState<MyLoyalty | null>(null);
   const [transactions, setTransactions] = useState<WalletTransactionDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [txLoading, setTxLoading] = useState(false);
@@ -21,6 +50,7 @@ export default function WalletTab() {
     walletApi.getMyWallet()
       .then(setWallet)
       .finally(() => setLoading(false));
+    loyaltyApi.getMine().then(setLoyalty).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -51,36 +81,67 @@ export default function WalletTab() {
 
   return (
     <div className="space-y-5">
-      {/* Balance card */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 p-6 text-white">
-        <div className="relative z-10">
-          <p className="text-theme-sm font-medium text-white/70">Số dư ví</p>
-          <p className="mt-1 text-title-md font-bold">
-            {formatVND(wallet?.balance ?? 0)}
-          </p>
-          <p className="mt-3 text-theme-xs text-white/60">
-            {user?.fullName} · {user?.email}
-          </p>
+      {/* Balance card — màu & icon theo hạng thành viên */}
+      {(() => {
+        const t = tierTheme(loyalty?.tierName);
+        return (
+          <div className={cn("relative overflow-hidden rounded-2xl bg-gradient-to-br p-6 text-white shadow-theme-lg", t.gradient)}>
+            {/* Tier badge */}
+            <div className="absolute right-4 top-4 z-10 flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1 text-theme-xs font-bold ring-1 ring-inset ring-white/30 backdrop-blur-sm">
+              <TierGlyph d={t.icon} className="h-3.5 w-3.5" />
+              Hạng {t.label}
+            </div>
 
-          <div className="mt-4 flex gap-6">
-            <div>
-              <p className="text-theme-xs text-white/60">Tổng nạp</p>
-              <p className="text-theme-sm font-semibold">{formatVND(wallet?.lifetimeTopUp ?? 0)}</p>
+            <div className="relative z-10">
+              <p className="text-theme-sm font-medium text-white/70">Số dư ví</p>
+              <p className="mt-1 text-title-md font-bold drop-shadow-sm">
+                {formatVND(wallet?.balance ?? 0)}
+              </p>
+              <p className="mt-3 text-theme-xs text-white/60">
+                {user?.fullName} · {user?.email}
+              </p>
+
+              <div className="mt-4 flex gap-6">
+                <div>
+                  <p className="text-theme-xs text-white/60">Tổng nạp</p>
+                  <p className="text-theme-sm font-semibold">{formatVND(wallet?.lifetimeTopUp ?? 0)}</p>
+                </div>
+                <div>
+                  <p className="text-theme-xs text-white/60">Tổng chi</p>
+                  <p className="text-theme-sm font-semibold">{formatVND(wallet?.lifetimeSpent ?? 0)}</p>
+                </div>
+                {!!loyalty && (
+                  <div>
+                    <p className="text-theme-xs text-white/60">Điểm thành viên</p>
+                    <p className="text-theme-sm font-semibold">{loyalty.totalPoints.toLocaleString("vi-VN")}</p>
+                  </div>
+                )}
+              </div>
+
+              {/* Ưu đãi hạng + tiến độ lên hạng */}
+              {loyalty && (loyalty.discountPercent > 0 || loyalty.nextTierName) && (
+                <p className="mt-3 text-theme-xs text-white/75">
+                  {loyalty.discountPercent > 0 && <>Ưu đãi <strong>-{loyalty.discountPercent}%</strong> mọi đơn. </>}
+                  {loyalty.nextTierName && loyalty.amountToNextTier != null && loyalty.amountToNextTier > 0 && (
+                    <>Cần thêm <strong>{formatVND(loyalty.amountToNextTier)}</strong> để lên hạng {loyalty.nextTierName}.</>
+                  )}
+                </p>
+              )}
+
+              {wallet?.isLocked && (
+                <div className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-black/25 px-3 py-1.5 text-theme-xs font-medium">
+                  <TierGlyph d="M5 11h14v10H5z|M8 11V7a4 4 0 0 1 8 0v4" className="h-3.5 w-3.5" />
+                  Ví đang bị khoá: {wallet.lockReason ?? "Liên hệ hỗ trợ"}
+                </div>
+              )}
             </div>
-            <div>
-              <p className="text-theme-xs text-white/60">Tổng chi</p>
-              <p className="text-theme-sm font-semibold">{formatVND(wallet?.lifetimeSpent ?? 0)}</p>
-            </div>
+
+            {/* Icon trang trí lớn, mờ */}
+            <TierGlyph d={t.icon} className="pointer-events-none absolute -bottom-5 -right-3 h-36 w-36 text-white/10" />
+            <div className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/10 blur-3xl" />
           </div>
-
-          {wallet?.isLocked && (
-            <div className="mt-3 rounded-lg bg-error-500/30 px-3 py-1.5 text-theme-xs font-medium">
-              🔒 Ví đang bị khoá: {wallet.lockReason ?? "Liên hệ hỗ trợ"}
-            </div>
-          )}
-        </div>
-        <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/10 blur-3xl" />
-      </div>
+        );
+      })()}
 
       {/* Redeem code box */}
       <RedeemCodeBox onRedeemed={() => {

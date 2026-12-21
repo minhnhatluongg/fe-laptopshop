@@ -1,0 +1,122 @@
+.deal-wheel-trigger, .deal-wheel-spin {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:10px;
+  border-radius:12px;
+  font-size:14px;
+  font-weight:700;
+}
+.deal-wheel-trigger {
+  min-height:44px;
+  padding:5px 12px 5px 8px;
+  background:linear-gradient(115deg,#fff6d7,#ffe3a8);
+  color:#881521;
+  border:1px solid #f4c276;
+}
+.deal-wheel-trigger:disabled { opacity:.55; }
+.deal-wheel-trigger:hover:not(:disabled) { border-color:#d88415; }
+.deal-wheel-mini, .deal-wheel-stage span {
+  display:grid;
+  place-items:center;
+  border-radius:50%;
+  color:#971421;
+  background:#ffdf67;
+}
+.deal-wheel-mini {
+  width:32px;
+  height:32px;
+  border:2px solid #d28a15;
+  background:repeating-conic-gradient(from -22.5deg,#d20f26 0deg 45deg,#fff6c2 45deg 90deg);
+  box-shadow:0 2px 2px #99240830;
+}
+.deal-wheel-mini svg { background:#ffdd54; border-radius:50%; }
+@media (prefers-reduced-motion:no-preference) {
+  .deal-wheel-mini { transition:transform .65s cubic-bezier(.3,.7,.2,1); }
+  .deal-wheel-trigger:is(:hover,:focus-visible) .deal-wheel-mini { transform:rotate(360deg); }
+}
+html:has(.deal-wheel[open]) { overflow:hidden; }
+.deal-wheel {
+  width:min(440px,94vw);
+  max-height:94dvh;
+  margin:auto;
+  border-radius:24px;
+  background:radial-gradient(ellipse at 50% 42%,#b91523,#67040d 75%);
+  color:white;
+  border:1px solid #ffce7799;
+}
+.deal-wheel::backdrop { background:#080915a8; backdrop-filter:blur(4px); }
+.deal-wheel-body { padding:30px 20px 22px; text-align:center; }
+.deal-wheel-close {
+  display:grid;
+  place-items:center;
+  position:absolute;
+  top:8px;
+  right:8px;
+  width:36px;
+  height:36px;
+  border-radius:50%;
+}
+.deal-wheel-close:hover { background:#ffffff25; }
+.deal-wheel h2 { font:800 clamp(20px,5.6vw,26px)/1.35 var(--font-be-vietnam); color:#fff1bd; }
+.deal-wheel p { margin:6px auto 0; max-width:290px; font-size:14px; line-height:1.5; }
+.deal-wheel-stage {
+  position:relative;
+  width:min(100%,315px,43dvh);
+  aspect-ratio:1;
+  margin:25px auto 16px;
+  border-radius:50%;
+  box-shadow:0 6px 0 #80200a,0 11px 24px #43030caa;
+}
+.deal-wheel-stage::after {
+  content:"";
+  position:absolute;
+  top:-12px;
+  left:50%;
+  transform:translateX(-50%);
+  width:30px;
+  height:36px;
+  background:linear-gradient(90deg,#ffdd6b 50%,#ffab27 50%);
+  clip-path:polygon(0 0,100% 0,50% 100%);
+}
+.deal-wheel-stage span {
+  position:absolute;
+  inset:40%;
+  border:4px solid #fff4ba;
+  box-shadow:0 2px 8px #64040066;
+}
+.deal-wheel-result {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  color:var(--ink);
+  text-align:left;
+  font-weight:600;
+  font-size:14px;
+  padding:10px;
+  background:var(--store-paper);
+  border-radius:14px;
+  margin-bottom:14px;
+}
+.deal-wheel-photo {
+  display:grid;
+  place-items:center;
+  position:relative;
+  width:64px;
+  height:54px;
+  flex:none;
+  background:#fff4da;
+  color:#a72121;
+  border-radius:8px;
+  overflow:hidden;
+}
+.deal-wheel-photo img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:white; opacity:0; }
+.deal-wheel-result strong { display:block; color:var(--offer); margin-top:4px; }
+.deal-wheel-result > svg { margin-left:auto; flex:none; }
+.deal-wheel-spin { width:100%; min-height:46px; color:#681010; background:#ffdb45; }
+.deal-wheel-spin:hover:not(:disabled) { background:#ffeb90; }
+.deal-wheel-spin:disabled { opacity:.78; }
+@media (max-width: 899px) {
+  .deal-wheel-trigger { width:100%; }
+  .deal-wheel-photo { width:50px; height:46px; }
+}

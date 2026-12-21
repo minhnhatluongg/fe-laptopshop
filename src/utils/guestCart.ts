@@ -2,14 +2,19 @@
  * Guest cart — lưu trong localStorage cho người dùng chưa đăng nhập.
  * Sau khi user login/register, AuthContext sẽ merge cart này vào server.
  *
- * Format: [{ productId, quantity }]
+ * Format: [{ productId, variantId?, quantity }]
  * Event: window.dispatchEvent("cart:guest-updated", { detail: { totalQty } })
  */
 const KEY = "guest_cart";
 
 export interface GuestCartItem {
   productId: number;
+  variantId?: number | null;
   quantity: number;
+}
+
+function matches(item: GuestCartItem, productId: number, variantId?: number | null) {
+  return item.productId === productId && (item.variantId ?? null) === (variantId ?? null);
 }
 
 export const guestCart = {
@@ -33,25 +38,25 @@ export const guestCart = {
     }
   },
 
-  add(productId: number, quantity = 1) {
+  add(productId: number, quantity = 1, variantId?: number | null) {
     const items = this.get();
-    const found = items.find((i) => i.productId === productId);
+    const found = items.find(i => matches(i, productId, variantId));
     if (found) found.quantity += quantity;
-    else items.push({ productId, quantity });
+    else items.push({ productId, variantId: variantId ?? null, quantity });
     this.set(items);
   },
 
-  setQuantity(productId: number, quantity: number) {
-    if (quantity <= 0) return this.remove(productId);
+  setQuantity(productId: number, quantity: number, variantId?: number | null) {
+    if (quantity <= 0) return this.remove(productId, variantId);
     const items = this.get();
-    const found = items.find((i) => i.productId === productId);
+    const found = items.find(i => matches(i, productId, variantId));
     if (found) found.quantity = quantity;
-    else items.push({ productId, quantity });
+    else items.push({ productId, variantId: variantId ?? null, quantity });
     this.set(items);
   },
 
-  remove(productId: number) {
-    const items = this.get().filter((i) => i.productId !== productId);
+  remove(productId: number, variantId?: number | null) {
+    const items = this.get().filter(i => !matches(i, productId, variantId));
     this.set(items);
   },
 

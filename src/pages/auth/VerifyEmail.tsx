@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { authApi } from "@/api/auth.api";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
+import { ShopLogo } from "@/components/common/ShopLogo";
 
 type State = "verifying" | "success" | "expired" | "invalid";
 
@@ -60,8 +61,9 @@ export default function VerifyEmailPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-50 px-4 py-12 dark:bg-gray-950">
-      <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-10 shadow-theme-sm dark:border-gray-800 dark:bg-white/[0.03] text-center">
+    <div className="laptop-shop verify-photo flex min-h-screen items-center justify-center px-4 py-12">
+      <div className="w-full max-w-md rounded-2xl bg-white p-6 text-center shadow-theme-xl sm:p-10 dark:bg-gray-900">
+        <Link to="/" className="mb-7 inline-flex"><ShopLogo /></Link>
 
         {/* ── Verifying ── */}
         {state === "verifying" && (

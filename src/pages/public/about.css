@@ -1,0 +1,174 @@
+.shop-story {
+  --scene-height: calc(100svh - 65px);
+  --gutter: max(6vw, (100vw - 1480px) / 2);
+  display: grid;
+  background: #050c1b;
+  color: white;
+}
+.story-stage, .story-controls, .story-panels { grid-area: 1 / 1; min-width: 0; }
+.story-stage, .story-controls {
+  height: var(--scene-height);
+  position: sticky;
+  top: 65px;
+  align-self: start;
+  overflow: hidden;
+}
+.story-photos, .story-layer, .story-layer::after { position: absolute; inset: 0; }
+.story-layer { background: #050c1b; }
+.story-layer:not(:first-child) {
+  mask-image: linear-gradient(to top, black calc(var(--edge, -10%) - 9%), transparent calc(var(--edge, -10%) + 9%));
+}
+.story-layer img {
+  position: absolute;
+  top: -8%;
+  right: 0;
+  height: 116%;
+  width: 68%;
+  object-fit: cover;
+  transform: translate3d(0, var(--drift, 0%), 0);
+  mask-image: linear-gradient(to right, transparent, black 44%);
+}
+.story-layer:not(.scene-consult) img {
+  width: 64%;
+  height: auto;
+  top: 49%;
+  transform: translate3d(0, calc(-50% + var(--drift, 0%)), 0);
+  mask-image: linear-gradient(to right, transparent, black 20%),
+              linear-gradient(transparent, black 9%, black 87%, transparent);
+  mask-composite: intersect;
+}
+.scene-consult img { width: 100%; object-position: right 18%; mask-image: linear-gradient(90deg, transparent, #0006 29%, black 55%); }
+.story-layer::after {
+  content: "";
+  background: linear-gradient(90deg, #030a19bf, #030a194d 44%, transparent 68%),
+              linear-gradient(transparent 65%, #030a19ef 100%);
+}
+.story-panel {
+  display: flex;
+  position: relative;
+  align-items: center;
+  min-height: var(--scene-height);
+  padding: 56px var(--gutter) 128px;
+  scroll-margin-top: 65px;
+  pointer-events: none;
+}
+.story-copy {
+  width: min(48vw, 770px);
+  pointer-events: auto;
+  transform: translate3d(0, var(--shift, 0), 0);
+  opacity: var(--reveal, 1);
+}
+.story-copy:focus-within { opacity: 1; }
+.story-label {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  text-transform: uppercase;
+  font-weight: 700;
+  letter-spacing: .21em;
+  font-size: clamp(12px, 1vw, 14px);
+}
+.story-label::before { content: ""; background: var(--shop-yellow); width: 44px; height: 3px; }
+.story-copy :is(h1,h2) {
+  font: 800 clamp(42px, 5.1vw, 88px)/1.12 var(--font-be-vietnam);
+  letter-spacing: -.038em;
+  margin: 1.4rem 0;
+}
+.story-copy h1 { font-size: clamp(50px, 5.95vw, 108px); }
+.story-copy em { color: var(--shop-yellow); font-style: normal; }
+.story-description {
+  width: min(37vw, 490px);
+  font-size: clamp(15px, 1.2vw, 19px);
+  color: #e1e9f7;
+  line-height: 1.75;
+  margin-bottom: 2rem;
+  text-wrap: pretty;
+}
+.story-copy .shop-action { min-height: 50px; padding-inline: 24px; gap: 24px; }
+.story-all { display: inline-block; padding: 12px 20px; font-size: 14px; font-weight: 600; text-decoration: underline; }
+.story-controls {
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(to top, #030a19 0, #030a19df 68px, transparent 110px);
+}
+.story-nav button { pointer-events: auto; }
+.story-nav {
+  position: absolute;
+  inset: auto var(--gutter) clamp(18px, 5vh, 64px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+}
+.story-index { display: flex; gap: clamp(8px, 1.3vw, 22px); width: min(80%, 1000px); }
+.story-index button {
+  flex: 1;
+  height: 46px;
+  display: flex;
+  align-items: end;
+  gap: 10px;
+  border-top: 2px solid #ffffff54;
+  color: #ccd5e4;
+  text-align: left;
+  font-size: 14px;
+}
+.story-index b { font-weight: 600; }
+.story-index span { font-family: var(--font-outfit); font-variant-numeric: tabular-nums; }
+.story-index button:hover, .story-index button[aria-current] { border-color: var(--shop-yellow); color: var(--shop-yellow); }
+.story-next { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid #fff8; border-radius: 50%; }
+.story-next:hover { background: #ffffff24; }
+.story-static { display: none; }
+.laptop-shop[data-page="about"] .shop-footer { margin-top: 0; }
+@media (max-width: 1050px) {
+  .story-index b { display: none; }
+  .story-index button { height: 36px; }
+  .story-copy :is(h1,h2) { font-size: 5.8vw; }
+  .scene-consult img { width: 72%; mask-image: linear-gradient(to right, transparent 12%, black 46%); }
+}
+@media (max-aspect-ratio: 6/5), (max-width: 720px) {
+  .story-layer img {
+    width: 100%;
+    height: 63%;
+    top: -5%;
+    mask-image: linear-gradient(black 56%, transparent);
+  }
+  .story-layer:not(.scene-consult) img {
+    top: 0;
+    width: 100%;
+    height: min(57%, 82vw);
+    object-position: 26% 25%;
+    transform: translate3d(0, var(--drift, 0%), 0);
+    mask-image: linear-gradient(black 72%, transparent);
+  }
+  @media (max-aspect-ratio: 1/2) {
+    .story-layer img { height: min(63%, 116vw); top: 0; }
+  }
+  .scene-consult img { object-position: 90% top; }
+  .story-layer::after { background: linear-gradient(transparent 27%, #050c1b80 47%, #050c1b 59%); }
+  .story-panel { align-items: end; padding-block: 32svh 106px; }
+  .story-copy { width: 100%; }
+  .story-copy :is(h1,h2) { font-size: clamp(32px, min(9.5vw, 5.8svh), 62px); margin: 12px 0; }
+  .story-description { width: min(100%, 550px); font-size: 14px; line-height: 1.55; margin-bottom: 18px; }
+  .story-copy .shop-action { min-height: 44px; padding-inline: 16px; gap: 12px; }
+  .story-nav { bottom: 20px; }
+  .story-next { width: 42px; height: 42px; flex-shrink: 0; }
+}
+@media (prefers-reduced-motion: reduce), (max-height: 620px) {
+  .shop-story { display: block; }
+  .story-stage, .story-controls { display: none; }
+  .story-panel { padding: 0; flex-direction: column; align-items: stretch; justify-content: center; }
+  .story-static {
+    display: block;
+    width: 100%;
+    height: min(76vw, 52svh, 620px);
+    object-fit: cover;
+    object-position: 33% center;
+    mask-image: linear-gradient(black 74%, transparent);
+  }
+  @media (min-aspect-ratio: 6/5) {
+    .story-static { object-fit: contain; object-position: center; }
+  }
+  .story-copy { width: auto; padding: 22px var(--gutter) 60px; transform: none; opacity: 1; }
+  .story-copy :is(h1,h2) { font-size: clamp(32px, 4vw, 64px); }
+  .story-description { width: min(100%, 660px); }
+}

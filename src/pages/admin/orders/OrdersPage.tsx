@@ -36,12 +36,12 @@ export const STATUS_BADGE: Record<OrderStatus, { label: string; cls: string }> =
   Refunded:   { label: "Hoàn tiền",   cls: "bg-purple-50 text-purple-600 dark:bg-purple-500/15 dark:text-purple-400" },
 };
 
-// Mirrors backend ValidateStatusTransition exactly
+// Mirrors backend ValidateStatusTransition — cho phép đẩy nhanh tới Hoàn thành
 const NEXT_STATUSES: Partial<Record<OrderStatus, OrderStatus[]>> = {
-  Pending:    ["Confirmed", "Cancelled"],
-  Confirmed:  ["Processing", "Cancelled"],
-  Processing: ["Shipped", "Cancelled"],
-  Shipped:    ["Delivered"],
+  Pending:    ["Confirmed", "Processing", "Shipped", "Delivered", "Completed", "Cancelled"],
+  Confirmed:  ["Processing", "Shipped", "Delivered", "Completed", "Cancelled"],
+  Processing: ["Shipped", "Delivered", "Completed", "Cancelled"],
+  Shipped:    ["Delivered", "Completed", "Returned"],
   Delivered:  ["Completed", "Returned"],
   Completed:  ["Returned"],
   Returned:   ["Refunded"],
@@ -80,6 +80,30 @@ function getSummaryItems(order: Order): OrderItemSummary[] {
   return [];
 }
 
+// ── Con mộc (seal) đóng lên hóa đơn khi đơn ở trạng thái kết thúc ──────────────
+const SEAL_CFG: Partial<Record<OrderStatus, { main: string; sub: string; ring: string }>> = {
+  Completed: { main: "Hoàn thành", sub: "Đã thanh toán", ring: "border-success-500 text-success-600 dark:border-success-400 dark:text-success-400" },
+  Cancelled: { main: "Đã huỷ",     sub: "Cancelled",      ring: "border-error-500 text-error-500" },
+  Refunded:  { main: "Hoàn tiền",  sub: "Refunded",       ring: "border-gray-400 text-gray-500" },
+};
+
+function OrderSeal({ status }: { status: OrderStatus }) {
+  const cfg = SEAL_CFG[status];
+  if (!cfg) return null;
+  return (
+    <div className="pointer-events-none absolute -top-1 right-1 z-10 -rotate-12 select-none opacity-85">
+      <div className={cn("flex h-28 w-28 items-center justify-center rounded-full border-2", cfg.ring)}>
+        <div className={cn("flex h-[6.1rem] w-[6.1rem] flex-col items-center justify-center rounded-full border-2 text-center", cfg.ring)}>
+          <span className="text-[8px] font-bold uppercase tracking-[0.18em]">LaptopShop</span>
+          <span className="my-1 h-px w-14 bg-current opacity-40" />
+          <span className="text-[15px] font-extrabold uppercase leading-none">{cfg.main}</span>
+          <span className="mt-1 text-[8px] font-semibold uppercase tracking-wider">{cfg.sub}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Detail Modal ──────────────────────────────────────────────────────────────
 function DetailModal({ order, onClose }: { order: Order; onClose: () => void }) {
   const items = getSummaryItems(order);
@@ -91,7 +115,8 @@ function DetailModal({ order, onClose }: { order: Order; onClose: () => void }) 
         className="h-10 rounded-lg border border-gray-200 px-5 text-theme-sm text-gray-600 hover:bg-gray-50 dark:border-gray-700">
         Đóng
       </button>}>
-      <div className="space-y-5">
+      <div className="relative space-y-5">
+        <OrderSeal status={order.status} />
         <div className="grid gap-3 sm:grid-cols-2 text-theme-sm">
           <Info label="Khách hàng" value={order.userFullName ?? `User #${order.userId}`} />
           <Info label="Email"      value={order.userEmail ?? "—"} />

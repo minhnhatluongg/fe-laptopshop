@@ -7,8 +7,11 @@ import {
   useState,
 } from "react";
 import { authApi } from "@/api/auth.api";
-import { cartApi } from "@/api/cart.api";
+import { cartApi, type MergeIssue } from "@/api/cart.api";
+import { guestCart } from "@/utils/guestCart";
+import { Modal } from "@/components/ui/Modal";
 import { authStorage } from "@/api/client";
+import { permissionApi, type MyPermissions } from "@/api/permission.api";
 import { useToast } from "@/context/ToastContext";
 import type {
   AuthResponse,
@@ -16,66 +19,55 @@ import type {
   UserSummary,
 } from "@/api/types";
 
-// ── RBAC permission map ────────────────────────────────────────────────────
-// Define which features each role can access.
-// Add new roles here without changing UI components.
-export type Permission =
-  | "dashboard"
-  | "products.manage"
-  | "products.view"
-  | "orders.manage"
-  | "orders.view"
-  | "users.manage"
-  | "inventory.manage"
-  | "inventory.view"
-  | "gifts.manage"
-  | "coupons.manage"
-  | "wallet.manage"
-  | "wallet.view_own"
-  | "reports.view"
-  | "banners.manage"
-  | "showrooms.manage"
-  | "roles.manage";
-
-const ROLE_PERMISSIONS: Record<string, Permission[]> = {
-  SUPER_ADMIN: ["dashboard","products.manage","products.view","orders.manage","orders.view",
-    "users.manage","inventory.manage","inventory.view","gifts.manage","coupons.manage",
-    "wallet.manage","wallet.view_own","reports.view","banners.manage","showrooms.manage","roles.manage"],
-  ADMIN: ["dashboard","products.manage","products.view","orders.manage","orders.view",
-    "users.manage","inventory.manage","inventory.view","gifts.manage","coupons.manage",
-    "wallet.manage","wallet.view_own","reports.view","banners.manage","showrooms.manage"],
-  MANAGER: ["dashboard","products.manage","products.view","orders.manage","orders.view",
-    "users.manage","inventory.manage","inventory.view","gifts.manage","coupons.manage",
-    "wallet.manage","reports.view","banners.manage","showrooms.manage"],
-  SALES: ["dashboard","products.view","orders.manage","orders.view","gifts.manage",
-    "coupons.manage","wallet.view_own","reports.view"],
-  WAREHOUSE: ["dashboard","products.view","inventory.manage","inventory.view","orders.view"],
-  SUPPORT: ["dashboard","orders.view","users.manage","wallet.view_own"],
-  MODERATOR: ["dashboard","products.view","banners.manage"],
-  VIP: ["wallet.view_own"],
-  PARTNER: ["dashboard","products.view","orders.view","reports.view"],
-  CUSTOMER: ["wallet.view_own"],
-};
+// ── Phân quyền ──────────────────────────────────────────────────────────────
+// Quyền lấy từ server (GET /api/v1/permissions/me — bảng RolePermissions, chỉnh ở trang "Phân quyền").
+// FE chỉ dùng để ẩn/hiện menu & nút; mọi API quản trị đều được server kiểm tra lại.
+export type { Permission } from "@/auth/permissions";
 
 interface AuthCtx {
   user: UserSummary | null;
   isAuthenticated: boolean;
+  /** Nhân viên có ít nhất một quyền quản trị (được vào /admin). Giữ tên cũ để tương thích. */
   isAdmin: boolean;
+  isStaff: boolean;
+  isSuperAdmin: boolean;
+  roleCode: string | null;
+  permissions: ReadonlySet<string>;
   loading: boolean;
-  hasPermission: (p: Permission) => boolean;
-  login: (body: LoginRequest) => Promise<UserSummary>;
+  /** true nếu có ÍT NHẤT MỘT trong các quyền truyền vào. */
+  hasPermission: (p: string | readonly string[]) => boolean;
+  /** Tải lại quyền từ server (sau khi đổi phân quyền). */
+  reloadPermissions: () => Promise<void>;
+  /** Trả về user kèm isStaff để trang đăng nhập biết có chuyển vào /admin không. */
+  login: (body: LoginRequest) => Promise<UserSummary & { isStaff: boolean }>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthCtx | undefined>(undefined);
 
-const ADMIN_ROLES = ["Admin", "Manager", "Super Admin", "SUPER_ADMIN", "ADMIN", "MANAGER"];
-
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserSummary | null>(null);
+  const [access, setAccess] = useState<MyPermissions | null>(null);
   const [loading, setLoading] = useState(true);
   const toast = useToast();
+  const [issues, setIssues] = useState<MergeIssue[]>([]);
+
+  const loadPermissions = useCallback(async () => {
+    try {
+      setAccess(await permissionApi.me());
+    } catch {
+      setAccess(null);
+    }
+  }, []);
+
+  // Quyền có thể bị đổi trên trang "Phân quyền" → tải lại khi quay lại tab
+  useEffect(() => {
+    if (!user) return;
+    const onFocus = () => { void loadPermissions(); };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [user, loadPermissions]);
 
   // Lắng nghe auth:session-expired — hiện Toast thay vì hard redirect
   useEffect(() => {
@@ -99,51 +91,48 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     authApi
       .me()
-      .then(setUser)
+      .then(async (me) => {
+        setUser(me);
+        await loadPermissions();
+      })
       .catch(() => {
         authStorage.clear();
         setUser(null);
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [loadPermissions]);
 
-  const persistAuth = (res: AuthResponse) => {
+  const mergeGuestCart = async () => {
+    const items = guestCart.get();
+    if (!items.length) return;
+    try {
+      const result = await cartApi.merge(items.map(({productId, variantId, quantity}) => ({
+        productId, variantId: variantId ?? null, quantity,
+      })));
+      guestCart.clear();
+      setIssues(result.issues ?? []);
+    } catch {
+      toast.warning("Chưa thể gộp giỏ hàng", "Giỏ khách vẫn được lưu trên thiết bị. Đăng nhập lại để thử gộp.");
+    }
+  };
+
+  const persistAuth = async (res: AuthResponse) => {
     authStorage.set({
       accessToken: res.accessToken,
       refreshToken: res.refreshToken,
       accessTokenExpiration: res.accessTokenExpiration,
     });
+    await mergeGuestCart();
     setUser(res.user);
-    // Merge guest_cart (localStorage) → server cart, sau đó xóa local.
-    void mergeGuestCart();
     return res.user;
-  };
-
-  /** Đọc guest_cart trong localStorage, gọi cartApi.addItem cho từng item, rồi clear. */
-  const mergeGuestCart = async () => {
-    try {
-      const raw = localStorage.getItem("guest_cart");
-      if (!raw) return;
-      const items: Array<{ productId: number; quantity: number }> = JSON.parse(raw);
-      if (!Array.isArray(items) || items.length === 0) return;
-
-      for (const it of items) {
-        try {
-          await cartApi.addItem(it.productId, it.quantity);
-        } catch {
-          /* skip lỗi item lẻ để không chặn merge */
-        }
-      }
-      localStorage.removeItem("guest_cart");
-      window.dispatchEvent(new CustomEvent("cart:updated"));
-    } catch {
-      /* localStorage có thể bị disable, im lặng */
-    }
   };
 
   const login = useCallback(async (body: LoginRequest) => {
     const res = await authApi.login(body);
-    return persistAuth(res);
+    const u = await persistAuth(res);
+    const perms = await permissionApi.me().catch(() => null);
+    setAccess(perms);
+    return { ...u, isStaff: !!perms?.isStaff };
   }, []);
 
   const logout = useCallback(async () => {
@@ -154,35 +143,59 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     authStorage.clear();
     setUser(null);
+    setAccess(null);
   }, []);
 
   const refresh = useCallback(async () => {
     const me = await authApi.me();
     setUser(me);
-  }, []);
+    await loadPermissions();
+  }, [loadPermissions]);
 
-  const hasPermission = useCallback((p: Permission): boolean => {
-    if (!user) return false;
-    const roleCode = (user.role ?? "CUSTOMER").toUpperCase().replace(/\s+/g, "_");
-    const perms = ROLE_PERMISSIONS[roleCode] ?? ROLE_PERMISSIONS.CUSTOMER;
-    return perms.includes(p);
-  }, [user]);
-
-  const value = useMemo<AuthCtx>(
-    () => ({
-      user,
-      isAuthenticated: !!user,
-      isAdmin: !!user && ADMIN_ROLES.some(r => r.toUpperCase() === (user.role ?? "").toUpperCase()),
-      loading,
-      hasPermission,
-      login,
-      logout,
-      refresh,
-    }),
-    [user, loading, hasPermission, login, logout, refresh],
+  const permissions = useMemo<ReadonlySet<string>>(
+    () => new Set(user ? access?.permissions ?? [] : []),
+    [user, access],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  const hasPermission = useCallback((p: string | readonly string[]): boolean => {
+    const list = typeof p === "string" ? [p] : p;
+    return list.some((x) => permissions.has(x));
+  }, [permissions]);
+
+  const value = useMemo<AuthCtx>(
+    () => {
+      const isStaff = !!user && !!access?.isStaff;
+      return {
+        user,
+        isAuthenticated: !!user,
+        isAdmin: isStaff,
+        isStaff,
+        isSuperAdmin: !!user && !!access?.isSuperAdmin,
+        roleCode: user ? access?.roleCode ?? null : null,
+        permissions,
+        loading,
+        hasPermission,
+        reloadPermissions: loadPermissions,
+        login,
+        logout,
+        refresh,
+      };
+    },
+    [user, access, permissions, loading, hasPermission, loadPermissions, login, logout, refresh],
+  );
+
+  return <AuthContext.Provider value={value}>
+    {children}
+    <Modal open={issues.length > 0} onClose={() => setIssues([])} title="Một số sản phẩm chưa được gộp đủ"
+      footer={<button type="button" onClick={() => setIssues([])} className="rounded-lg bg-brand-600 px-4 py-2 text-white">Đã hiểu</button>}>
+      <ul className="space-y-3 text-sm dark:text-gray-100">
+        {issues.map((issue, i) => <li key={i}>
+          <strong>Sản phẩm #{issue.productId}{issue.variantId != null && " · Phiên bản #" + issue.variantId}</strong>
+          <p>Đã thêm {issue.acceptedQuantity}/{issue.requestedQuantity}. {issue.reason}</p>
+        </li>)}
+      </ul>
+    </Modal>
+  </AuthContext.Provider>;
 }
 
 export function useAuth() {

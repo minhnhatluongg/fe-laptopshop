@@ -3,6 +3,7 @@ import { userAddressApi } from "@/api/userAddress.api";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import { useConfirm } from "@/components/ui/ConfirmModal";
+import { LocationPicker } from "@/components/common/LocationPicker";
 import { cn } from "@/utils/cn";
 import type { UserAddress } from "@/api/types";
 
@@ -13,14 +14,30 @@ interface NominatimResult {
   lat: string;
   lon: string;
   address: {
+    house_number?: string;
     road?: string;
+    quarter?: string;
     suburb?: string;
+    village?: string;
+    town?: string;
+    ward?: string;
     city_district?: string;
     city?: string;
     county?: string;
     state?: string;
     postcode?: string;
   };
+}
+
+// Reverse geocode 1 toạ độ → địa chỉ (dùng cho "Lấy vị trí hiện tại").
+async function reverseGeocode(lat: number, lon: number): Promise<NominatimResult | null> {
+  const res = await fetch(
+    `https://nominatim.openstreetmap.org/reverse?` +
+    new URLSearchParams({ lat: String(lat), lon: String(lon), format: "json", addressdetails: "1" }),
+    { headers: { "Accept-Language": "vi" } },
+  );
+  if (!res.ok) return null;
+  return res.json();
 }
 
 async function searchAddress(q: string): Promise<NominatimResult[]> {
@@ -32,14 +49,6 @@ async function searchAddress(q: string): Promise<NominatimResult[]> {
   );
   if (!res.ok) return [];
   return res.json();
-}
-
-// ── Google Maps embed URL ─────────────────────────────────────────────────────
-function buildMapUrl(addr: Partial<FormState>): string {
-  const parts = [addr.addressLine, addr.ward, addr.district, addr.city]
-    .filter(Boolean).join(", ");
-  if (!parts) return "";
-  return `https://maps.google.com/maps?q=${encodeURIComponent(parts)}&output=embed&z=16`;
 }
 
 // ── Form state ────────────────────────────────────────────────────────────────
@@ -61,7 +70,7 @@ const emptyForm = (): FormState => ({
 
 function addressToForm(a: UserAddress): FormState {
   return {
-    recipientName: a.recipientName,
+    recipientName: a.fullName ?? a.recipientName ?? "",
     phone:         a.phone,
     addressLine:   a.addressLine,
     ward:          a.ward          ?? "",
@@ -96,7 +105,7 @@ function AddressCard({
         </span>
       )}
       <div className="pr-16">
-        <p className="font-semibold text-gray-900 dark:text-white">{addr.recipientName}</p>
+        <p className="font-semibold text-gray-900 dark:text-white">{addr.fullName ?? addr.recipientName}</p>
         <p className="mt-0.5 text-theme-sm text-gray-500">{addr.phone}</p>
         <p className="mt-1.5 text-theme-sm text-gray-600 dark:text-gray-400">{fullAddr}</p>
       </div>
@@ -144,8 +153,63 @@ export default function AddressTab() {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sugRef = useRef<HTMLDivElement>(null);
 
-  // Map
-  const [mapUrl, setMapUrl] = useState("");
+  // Geolocation + chọn vị trí trên bản đồ
+  const [locating, setLocating] = useState(false);
+  const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
+
+  // Điền form từ 1 toạ độ (dùng cho cả định vị & kéo ghim). Ưu tiên đơn vị hành chính mới.
+  const fillFromCoords = useCallback(async (lat: number, lon: number) => {
+    const r = await reverseGeocode(lat, lon);
+    if (!r) return;
+    const a = r.address;
+    const line = [a.house_number, a.road].filter(Boolean).join(" ")
+      || r.display_name.split(",").slice(0, 2).join(", ");
+    setForm((f) => ({
+      ...f,
+      addressLine: line,
+      ward:     a.quarter ?? a.suburb ?? a.ward ?? a.village ?? a.town ?? f.ward,
+      district: a.city_district ?? f.district,
+      city:     a.city ?? a.state ?? a.county ?? f.city,
+      province: a.state ?? f.province,
+    }));
+  }, []);
+
+  // Kéo/chạm ghim trên bản đồ → vị trí chính xác do người dùng chọn
+  const onMapPick = useCallback((lat: number, lng: number) => {
+    setPin({ lat, lng });
+    void fillFromCoords(lat, lng);
+  }, [fillFromCoords]);
+
+  // ── Lấy vị trí hiện tại (gần đúng trên desktop) → đặt ghim để người dùng tinh chỉnh ──
+  const useCurrentLocation = () => {
+    if (!("geolocation" in navigator)) {
+      toast.error("Trình duyệt không hỗ trợ định vị");
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude, longitude, accuracy } = pos.coords;
+        setPin({ lat: latitude, lng: longitude });
+        try { await fillFromCoords(latitude, longitude); } catch { /* ignore */ }
+        setLocating(false);
+        toast.info(
+          "Đã định vị (vị trí gần đúng)",
+          accuracy > 200
+            ? `Sai số ~${Math.round(accuracy)}m. Hãy kéo ghim trên bản đồ tới đúng nhà bạn.`
+            : "Hãy kiểm tra ghim trên bản đồ và chỉnh lại nếu cần.",
+        );
+      },
+      (err) => {
+        setLocating(false);
+        toast.error(
+          "Không lấy được vị trí",
+          err.code === err.PERMISSION_DENIED ? "Bạn đã từ chối quyền định vị trên trình duyệt" : "Vui lòng thử lại",
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+    );
+  };
 
   const load = useCallback(async () => {
     if (!user?.id) return;
@@ -170,12 +234,6 @@ export default function AddressTab() {
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
   }, []);
-
-  // Update map when form changes
-  useEffect(() => {
-    const url = buildMapUrl(form);
-    setMapUrl(url);
-  }, [form.addressLine, form.ward, form.district, form.city]);
 
   // ── Autocomplete handler ────────────────────────────────────────────────────
   const handleAddressInput = (val: string) => {
@@ -204,11 +262,14 @@ export default function AddressTab() {
     setForm(f => ({
       ...f,
       addressLine: street || r.display_name.split(",")[0],
-      ward:     a.suburb       ?? a.city_district ?? f.ward,
-      district: a.city_district ?? a.county       ?? f.district,
-      city:     a.city          ?? a.county       ?? f.city,
+      ward:     a.quarter ?? a.suburb ?? a.ward ?? f.ward,
+      district: a.city_district ?? f.district,
+      city:     a.city          ?? a.state ?? a.county ?? f.city,
       province: a.state         ?? f.province,
     }));
+    // Di chuyển ghim bản đồ tới vị trí gợi ý
+    const lat = parseFloat(r.lat), lon = parseFloat(r.lon);
+    if (!Number.isNaN(lat) && !Number.isNaN(lon)) setPin({ lat, lng: lon });
     setShowSug(false);
     setSuggestions([]);
   };
@@ -220,7 +281,7 @@ export default function AddressTab() {
   const openNew = () => {
     setEditId(null);
     setForm(emptyForm());
-    setMapUrl("");
+    setPin(null);
     setShowForm(true);
   };
 
@@ -244,18 +305,23 @@ export default function AddressTab() {
     if (!form.city.trim())          return toast.warning("Vui lòng nhập tỉnh/thành phố");
     setSaving(true);
     try {
+      // Backend nhận `fullName` (không phải recipientName) và không có `province`.
       const payload = {
-        ...form,
-        userId: user!.id,
-        ward:     form.ward     || undefined,
-        district: form.district || undefined,
-        province: form.province || undefined,
+        userId:      user!.id,
+        fullName:    form.recipientName.trim(),
+        phone:       form.phone.trim(),
+        addressLine: form.addressLine.trim(),
+        city:        form.city.trim(),
+        ward:        form.ward.trim()     || undefined,
+        district:    form.district.trim() || undefined,
+        isDefault:   form.isDefault,
+        countryCode: "VN",
       };
       if (editId) {
-        await userAddressApi.update(editId, payload);
+        await userAddressApi.update(editId, payload as Parameters<typeof userAddressApi.update>[1]);
         toast.success("Đã cập nhật địa chỉ");
       } else {
-        await userAddressApi.create(payload as Parameters<typeof userAddressApi.create>[0]);
+        await userAddressApi.create(payload as unknown as Parameters<typeof userAddressApi.create>[0]);
         toast.success("Đã thêm địa chỉ mới");
       }
       await load();
@@ -367,10 +433,26 @@ export default function AddressTab() {
 
             {/* Address line with autocomplete */}
             <div ref={sugRef} className="relative">
-              <label className="mb-1.5 block text-theme-sm font-medium text-gray-700 dark:text-gray-300">
-                Địa chỉ chi tiết <span className="text-error-500">*</span>
-                <span className="ml-2 text-theme-xs font-normal text-gray-400">(số nhà, tên đường...)</span>
-              </label>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label className="block text-theme-sm font-medium text-gray-700 dark:text-gray-300">
+                  Địa chỉ chi tiết <span className="text-error-500">*</span>
+                  <span className="ml-2 text-theme-xs font-normal text-gray-400">(số nhà, tên đường...)</span>
+                </label>
+                <button type="button" onClick={useCurrentLocation} disabled={locating}
+                  className="inline-flex shrink-0 items-center gap-1 text-theme-xs font-medium text-brand-500 transition-colors hover:text-brand-600 disabled:opacity-50">
+                  {locating ? (
+                    <svg className="h-3.5 w-3.5 animate-spin" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                    </svg>
+                  ) : (
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M12 2v3M12 19v3M2 12h3M19 12h3" /><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="1.5" fill="currentColor" />
+                    </svg>
+                  )}
+                  {locating ? "Đang lấy..." : "Lấy vị trí hiện tại"}
+                </button>
+              </div>
               <div className="relative">
                 <input
                   value={form.addressLine}
@@ -422,7 +504,9 @@ export default function AddressTab() {
                   placeholder="Phường Bến Nghé" className={inputCls} />
               </div>
               <div>
-                <label className="mb-1.5 block text-theme-sm font-medium text-gray-700 dark:text-gray-300">Quận / Huyện</label>
+                <label className="mb-1.5 block text-theme-sm font-medium text-gray-700 dark:text-gray-300">
+                  Quận / Huyện <span className="text-theme-xs font-normal text-gray-400">(nếu có)</span>
+                </label>
                 <input value={form.district} onChange={e => set("district", e.target.value)}
                   placeholder="Quận 1" className={inputCls} />
               </div>
@@ -443,27 +527,16 @@ export default function AddressTab() {
               Đặt làm địa chỉ mặc định
             </label>
 
-            {/* ── Map preview ── */}
-            {mapUrl && (
-              <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800">
-                <div className="flex items-center gap-2 border-b border-gray-100 bg-gray-50 px-3 py-2 dark:border-gray-800 dark:bg-white/[0.03]">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-brand-500">
-                    <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>
-                  </svg>
-                  <span className="text-theme-xs text-gray-500">Xem trên bản đồ</span>
-                </div>
-                <iframe
-                  key={mapUrl}
-                  src={mapUrl}
-                  width="100%"
-                  height="260"
-                  style={{ border: 0 }}
-                  loading="lazy"
-                  referrerPolicy="no-referrer-when-downgrade"
-                  title="Bản đồ địa chỉ"
-                />
+            {/* ── Chọn vị trí trên bản đồ (kéo ghim cho chính xác) ── */}
+            <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800">
+              <div className="flex items-center gap-2 border-b border-gray-100 bg-gray-50 px-3 py-2 dark:border-gray-800 dark:bg-white/[0.03]">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-brand-500">
+                  <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>
+                </svg>
+                <span className="text-theme-xs text-gray-500">Chọn vị trí trên bản đồ</span>
               </div>
-            )}
+              <LocationPicker lat={pin?.lat} lng={pin?.lng} onPick={onMapPick} />
+            </div>
 
             {/* Actions */}
             <div className="flex justify-end gap-2 pt-1">

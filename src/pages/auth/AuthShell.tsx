@@ -1,96 +1,33 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "@/utils/cn";
-
-/* ──────────────────────────────────────────────────────────────────────────
- * AuthShell — split-screen layout dùng chung cho Đăng nhập / Đăng ký.
- *   Trái: brand panel (ẩn trên mobile) — gradient mềm + value props.
- *   Phải: vùng form, có logo nhỏ cho mobile.
- * ────────────────────────────────────────────────────────────────────────── */
-
-function LogoMark({ className }: { className?: string }) {
-  return (
-    <span className={cn("flex h-9 w-9 items-center justify-center rounded-xl", className)}>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="3" y="4" width="18" height="12" rx="2" />
-        <path d="M2 20h20" />
-      </svg>
-    </span>
-  );
-}
+import { ShopLogo } from "@/components/common/ShopLogo";
 
 function MiniLogo() {
-  return (
-    <Link to="/" className="inline-flex items-center gap-2">
-      <LogoMark className="bg-brand-500 text-white" />
-      <span className="text-lg font-bold text-gray-900 dark:text-white">LaptopShop</span>
-    </Link>
-  );
+  return <Link to="/" className="inline-flex"><ShopLogo /></Link>;
 }
-
-const VALUE_PROPS: { icon: ReactNode; text: string }[] = [
-  {
-    text: "Hàng chính hãng, bảo hành tận tâm",
-    icon: <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />,
-  },
-  {
-    text: "Tích điểm thành viên và ưu đãi riêng",
-    icon: <><path d="M20 12v10H4V12" /><path d="M2 7h20v5H2z" /><path d="M12 22V7" /><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z" /><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" /></>,
-  },
-  {
-    text: "Giao nhanh toàn quốc, đổi trả trong 7 ngày",
-    icon: <><path d="M1 3h15v13H1z" /><path d="M16 8h4l3 3v5h-7V8z" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" /></>,
-  },
-];
 
 function BrandPanel() {
   return (
-    <aside className="relative hidden overflow-hidden bg-gradient-to-br from-brand-600 to-brand-800 p-12 text-white lg:flex lg:flex-col lg:justify-between">
-      {/* Soft ambient depth — không phải neon, chỉ là khối sáng mờ tạo chiều sâu */}
-      <div aria-hidden className="pointer-events-none absolute -right-24 -top-28 h-80 w-80 rounded-full bg-white/10 blur-3xl" />
-      <div aria-hidden className="pointer-events-none absolute -bottom-32 -left-20 h-96 w-96 rounded-full bg-brand-400/20 blur-3xl" />
-
-      <Link to="/" className="relative inline-flex items-center gap-2.5">
-        <LogoMark className="bg-white/15 text-white ring-1 ring-inset ring-white/20" />
-        <span className="text-lg font-bold">LaptopShop</span>
+    <aside className="account-photo">
+      <Link to="/" className="inline-flex w-fit items-center gap-3 font-outfit text-2xl font-bold">
+        <ShopLogo inverse />
       </Link>
-
-      <div className="relative">
-        <h2 className="font-outfit text-3xl font-bold leading-tight tracking-tight">
-          Mua laptop chính hãng,<br />trải nghiệm trọn vẹn.
-        </h2>
-        <p className="mt-3 max-w-sm text-theme-sm leading-relaxed text-white/70">
-          Tài khoản LaptopShop giúp bạn theo dõi đơn hàng, tích điểm và nhận ưu đãi dành riêng cho thành viên.
-        </p>
-
-        <ul className="mt-8 space-y-4">
-          {VALUE_PROPS.map((vp) => (
-            <li key={vp.text} className="flex items-center gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/10 ring-1 ring-inset ring-white/15">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                  strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                  {vp.icon}
-                </svg>
-              </span>
-              <span className="text-theme-sm text-white/90">{vp.text}</span>
-            </li>
-          ))}
-        </ul>
+      <div>
+        <p className="store-kicker">Thành viên LaptopShop</p>
+        <h2>Góc riêng <br /><em>của bạn.</em></h2>
+        <p>Theo dõi đơn hàng, quản lý địa chỉ giao hàng và xem ưu đãi thành viên ở một nơi.</p>
+        <Link to="/about">Về LaptopShop ↗</Link>
       </div>
-
-      <p className="relative text-theme-xs text-white/50">
-        © {"2026"} LaptopShop. Bảo hành chính hãng, hỗ trợ trọn đời.
-      </p>
     </aside>
   );
 }
 
 export function AuthShell({ children }: { children: ReactNode }) {
   return (
-    <div className="grid min-h-[100dvh] lg:grid-cols-2">
+    <div className="laptop-shop grid min-h-[100dvh] lg:grid-cols-2">
       <BrandPanel />
-      <main className="flex items-center justify-center bg-gray-50 px-4 py-10 dark:bg-gray-950 sm:px-6">
+      <main className="flex min-w-0 items-center justify-center bg-white px-4 py-10 dark:bg-gray-950 sm:px-6">
         <div className="w-full max-w-md">
           <div className="mb-8 lg:hidden">
             <MiniLogo />
@@ -153,7 +90,7 @@ export function AuthInput({
         {isPassword && (
           <button type="button" onClick={() => setShowPw((v) => !v)}
             aria-label={showPw ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-gray-300">
+            className="absolute right-0 top-1/2 grid size-11 -translate-y-1/2 place-items-center text-gray-500 transition-colors hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300">
             {showPw ? (
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" /><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
             ) : (

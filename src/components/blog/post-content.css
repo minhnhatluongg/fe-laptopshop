@@ -1,0 +1,215 @@
+/* =============================================================
+   .post-content — định dạng HTML bài viết (blog).
+   Dùng chung cho vùng soạn thảo (RichTextEditor) và trang đọc bài
+   công khai để trình soạn thảo hiển thị đúng như khi đăng (WYSIWYG).
+   CSS thuần, không phụ thuộc @tailwindcss/typography.
+   ============================================================= */
+
+.post-content {
+  --pc-text: #344054;
+  --pc-heading: #101828;
+  --pc-muted: #667085;
+  --pc-border: #e4e7ec;
+  --pc-soft: #f5f7fb;
+  --pc-accent: var(--color-brand-500, #465fff);
+  --pc-link: var(--color-brand-600, #3641f5);
+  --pc-code-bg: #eef1f6;
+  --pc-code-text: #b42318;
+  --pc-pre-bg: #0f172a;
+  --pc-pre-text: #e2e8f0;
+  --pc-mark: #fff3a3;
+
+  color: var(--pc-text);
+  font-size: 1.0625rem;
+  line-height: 1.8;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.dark .post-content {
+  --pc-text: #cfd6e3;
+  --pc-heading: #f4f7ff;
+  --pc-muted: #98a2b3;
+  --pc-border: #2a3650;
+  --pc-soft: #121b2e;
+  --pc-link: var(--color-brand-400, #7592ff);
+  --pc-code-bg: #1c2740;
+  --pc-code-text: #fda29b;
+  --pc-pre-bg: #050a16;
+  --pc-pre-text: #e2e8f0;
+  --pc-mark: #6b5a12;
+}
+
+.post-content > :first-child { margin-top: 0; }
+.post-content > :last-child { margin-bottom: 0; }
+
+/* ── Đoạn văn & tiêu đề ── */
+.post-content p { margin: 0 0 1.15em; }
+
+.post-content h1,
+.post-content h2,
+.post-content h3,
+.post-content h4 {
+  color: var(--pc-heading);
+  font-family: var(--font-be-vietnam, "Be Vietnam Pro", system-ui, sans-serif);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  scroll-margin-top: 90px;
+}
+.post-content h1 { font-size: 1.95em; line-height: 1.25; margin: 1.6em 0 0.6em; }
+.post-content h2 { font-size: 1.55em; line-height: 1.3; margin: 1.8em 0 0.65em; }
+.post-content h3 { font-size: 1.25em; line-height: 1.4; margin: 1.6em 0 0.55em; font-weight: 700; }
+.post-content h4 { font-size: 1.08em; line-height: 1.45; margin: 1.4em 0 0.5em; font-weight: 700; }
+
+.post-content strong,
+.post-content b { color: var(--pc-heading); font-weight: 700; }
+.post-content em,
+.post-content i { font-style: italic; }
+.post-content u { text-decoration: underline; text-underline-offset: 3px; }
+.post-content s { text-decoration: line-through; }
+.post-content mark { background: var(--pc-mark); color: inherit; padding: 0 0.15em; border-radius: 3px; }
+.post-content sub,
+.post-content sup { font-size: 0.75em; }
+
+/* ── Liên kết ── */
+.post-content a {
+  color: var(--pc-link);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: color 0.15s ease;
+}
+.post-content a:hover { color: var(--pc-accent); text-decoration-thickness: 2px; }
+
+/* ── Danh sách ── */
+.post-content ul,
+.post-content ol { margin: 0 0 1.15em; padding-left: 1.6em; }
+.post-content ul { list-style: disc; }
+.post-content ol { list-style: decimal; }
+.post-content ul ul { list-style: circle; }
+.post-content li { margin: 0.35em 0; padding-left: 0.2em; }
+.post-content li::marker { color: var(--pc-accent); font-weight: 600; }
+.post-content li > p { margin: 0; }
+.post-content li > ul,
+.post-content li > ol { margin: 0.25em 0; }
+
+/* ── Trích dẫn ── */
+.post-content blockquote {
+  margin: 1.6em 0;
+  padding: 0.9em 1.25em;
+  border-left: 4px solid var(--pc-accent);
+  border-radius: 0 12px 12px 0;
+  background: var(--pc-soft);
+  color: var(--pc-heading);
+  font-size: 1.03em;
+  font-style: italic;
+}
+.post-content blockquote > :last-child { margin-bottom: 0; }
+
+/* ── Mã ── */
+.post-content code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 0.88em;
+  background: var(--pc-code-bg);
+  color: var(--pc-code-text);
+  padding: 0.15em 0.4em;
+  border-radius: 6px;
+}
+.post-content pre {
+  margin: 1.5em 0;
+  padding: 1em 1.2em;
+  overflow-x: auto;
+  border-radius: 12px;
+  background: var(--pc-pre-bg);
+  color: var(--pc-pre-text);
+  font-size: 0.9em;
+  line-height: 1.65;
+  white-space: pre;
+}
+.post-content pre code {
+  background: none;
+  color: inherit;
+  padding: 0;
+  border-radius: 0;
+  font-size: inherit;
+}
+
+/* ── Đường kẻ ── */
+.post-content hr {
+  margin: 2.2em auto;
+  border: 0;
+  border-top: 1px solid var(--pc-border);
+  width: 100%;
+}
+
+/* ── Ảnh ── */
+.post-content img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 1.6em auto;
+  border-radius: 14px;
+}
+.post-content figure { margin: 1.8em 0; }
+.post-content figure img { margin: 0 auto; }
+.post-content figcaption {
+  margin-top: 0.6em;
+  text-align: center;
+  font-size: 0.85em;
+  color: var(--pc-muted);
+}
+
+/* ── Bảng ── */
+.post-content table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 1.6em 0;
+  border-collapse: collapse;
+  font-size: 0.95em;
+}
+.post-content th,
+.post-content td {
+  border: 1px solid var(--pc-border);
+  padding: 0.55em 0.85em;
+  text-align: left;
+  vertical-align: top;
+}
+.post-content th { background: var(--pc-soft); color: var(--pc-heading); font-weight: 700; }
+
+@media (max-width: 640px) {
+  .post-content { font-size: 1rem; line-height: 1.75; }
+  .post-content h2 { font-size: 1.4em; }
+  .post-content h3 { font-size: 1.2em; }
+}
+
+/* =============================================================
+   Vùng soạn thảo TipTap (ProseMirror)
+   ============================================================= */
+.post-editor .ProseMirror {
+  min-height: var(--rte-min-height, 360px);
+  padding: 22px 26px 28px;
+  outline: none;
+  caret-color: var(--pc-accent);
+}
+@media (max-width: 640px) {
+  .post-editor .ProseMirror { padding: 16px 16px 22px; }
+}
+.post-editor .ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--pc-muted);
+  opacity: 0.75;
+  pointer-events: none;
+}
+.post-editor .ProseMirror img { cursor: default; transition: box-shadow 0.15s ease; }
+.post-editor .ProseMirror img.ProseMirror-selectednode {
+  box-shadow: 0 0 0 3px var(--pc-accent);
+}
+.post-editor .ProseMirror a { cursor: text; }
+.post-editor .ProseMirror hr.ProseMirror-selectednode { border-top-color: var(--pc-accent); }
+.post-editor .ProseMirror ::selection { background: color-mix(in srgb, var(--pc-accent) 22%, transparent); }
+.post-editor .ProseMirror .ProseMirror-gapcursor::after { border-top-color: var(--pc-heading); }

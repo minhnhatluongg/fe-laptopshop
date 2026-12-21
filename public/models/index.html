@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LaptopShop · 9 mẫu laptop 3D</title>
+<link rel="icon" href="../images/logo/mark.svg">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#060e22;color:#f3f7ff;font:15px/1.45 system-ui,sans-serif}
+main{max-width:1240px;margin:auto;padding:24px 4vw 56px}header{display:flex;justify-content:space-between;align-items:center}
+a{color:#ffdc3e;text-decoration:none;font-weight:650}header img{width:min(168px,40vw)}
+h1{font-size:clamp(24px,4vw,44px);margin:32px 0 6px;letter-spacing:-.04em}
+h2{margin:40px 0 16px}p{margin:0 0 18px;color:#acbbdf}
+section{display:grid;grid-template-columns:2.25fr 1fr;gap:16px}
+#model{border-radius:16px;overflow:hidden;background:white;position:relative}
+laptop-model,#model>img{width:100%;height:clamp(360px,59vh,580px);object-fit:contain;display:block}
+@media(min-width:801px){#model{min-height:clamp(360px,59vh,580px)}laptop-model,#model>img{position:absolute;inset:0;height:100%}}
+aside{display:grid;gap:8px;grid-template-rows:repeat(9,1fr)}
+button{cursor:pointer;background:#15213e;color:white;border:1px solid #243456;border-radius:10px;text-align:left;padding:6px 14px;display:flex;align-items:center;gap:12px;font:600 14px system-ui}
+button img{width:44px;background:white;border-radius:5px}
+button:hover{border-color:#ffdc3e}button[aria-pressed=true]{background:#364ff2;border-color:#889bff}
+#art{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#art img{width:100%;display:block;border-radius:12px}
+@media(max-width:800px){main{padding:16px}section,#art{grid-template-columns:1fr}aside{grid-template-columns:repeat(3,1fr);grid-template-rows:auto}button{flex-direction:column;font-size:11px;text-align:center;padding:6px;gap:6px}laptop-model,#model>img{height:clamp(288px,42vh,400px)}}
+</style>
+</head>
+<body>
+<main>
+<header><img src="../images/logo/laptopshop-dark.svg" alt="LaptopShop"><a href="../showroom/index.html">Showroom 3D ↗</a></header>
+<h1 id="name" aria-live="polite"></h1>
+<p>Chọn máy và kéo để xoay. Các mẫu 3D minh họa kiểu dáng, màu sắc và góc nhìn.</p>
+<section>
+<div id="model"></div>
+<aside aria-label="Chọn laptop"></aside>
+</section>
+<h2>Ảnh nền và quảng cáo</h2>
+<p>Chọn ảnh để mở tệp WebP gốc.</p>
+<div id="art"></div>
+</main>
+<script src="turntable.js"></script>
+<script>
+const catalog={sky:"MacBook Air M4",samurai:"ASUS ROG Strix G16",bloom:"Dell Inspiron 14 Plus",alpine:"Lenovo IdeaPad Slim 5",dragon:"MSI Katana 15",amber:"ASUS Zenbook 14",neon:"HP OMEN Transcend",dune:"Lenovo ThinkPad E14",pulse:"Acer Nitro V 15"}
+const stage=document.getElementById('model')
+for(const [slug,label] of Object.entries(catalog)){
+ const btn=document.createElement('button'),pic=new Image()
+ pic.src='../images/popout/products/'+slug+'.webp'
+ pic.alt=''
+ btn.append(pic,label)
+ btn.onclick=()=>{
+  for(const el of document.querySelectorAll('aside button'))el.setAttribute('aria-pressed',String(el===btn))
+  document.getElementById('name').textContent=label
+  const model=document.createElement('laptop-model')
+  model.setAttribute('model',slug)
+  const fallback=()=>stage.replaceChildren(pic.cloneNode())
+  model.addEventListener('modelerror',fallback)
+  if(customElements.get('laptop-model'))stage.replaceChildren(model)
+  else fallback()
+ }
+ document.querySelector('aside').append(btn)
+}
+document.querySelector('aside button').click()
+for(const file of ['popout/gaming','popout/office','popout/studio','popout/study','popout/intro','popout/sale','popout/bonus','marketing/about']){
+ const link=document.createElement('a'),img=new Image()
+ link.href=img.src='../images/'+file+'.webp'
+ img.alt=file.split('/')[1]
+ img.loading='lazy'
+ link.append(img)
+ document.getElementById('art').append(link)
+}
+</script>
+</body>
+</html>

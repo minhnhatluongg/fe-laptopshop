@@ -46,10 +46,7 @@ export const userApi = {
   delete: (id: number) =>
     unwrap(apiClient.delete<ApiResponse<void>>(`${BASE}/DeleteUser/${id}`)),
 
+  /** Server nhận body là boolean thuần ([FromBody] bool isActive), không phải { isActive }. */
   changeStatus: (id: number, isActive: boolean) =>
-    unwrap(
-      apiClient.put<ApiResponse<User>>(`${BASE}/ChangeUserStatus/${id}`, {
-        isActive,
-      }),
-    ),
+    unwrap(apiClient.put<ApiResponse<User>>(`${BASE}/ChangeUserStatus/${id}`, isActive)),
 };

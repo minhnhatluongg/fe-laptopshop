@@ -3,17 +3,11 @@ import { Link } from "react-router-dom";
 import { apiClient, API_V1, unwrap } from "@/api/client";
 import type { ApiResponse } from "@/api/types";
 import { cn } from "@/utils/cn";
+import { SectionTitle } from "@/components/common/StoreSections";
 
-/* ──────────────────────────────────────────────────────────────────────────
- * Trang Tra cứu bảo hành — phong cách BRUTALIST:
- *   monospace · viền dày · góc vuông · đổ bóng cứng (offset) · tương phản cao.
- * ────────────────────────────────────────────────────────────────────────── */
-
-// Lớp dùng chung cho khối brutalist
-const BRUT = "border-2 border-gray-900 dark:border-white";
-const SHADOW = "shadow-[5px_5px_0_0_#111827] dark:shadow-[5px_5px_0_0_#f9fafb]";
-const PRESS = "transition-transform active:translate-x-[3px] active:translate-y-[3px] active:shadow-none";
-
+const BRUT = "rounded-xl border border-gray-200 dark:border-gray-700";
+const SHADOW = "shadow-theme-sm";
+const PRESS = "transition-transform active:scale-[0.98]";
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface WarrantyResult {
   id: number;
@@ -283,19 +277,9 @@ export default function WarrantyPage() {
   return (
     <div className="mx-auto max-w-screen-xl px-4 py-12 md:px-8">
 
-      {/* ── Hero ── */}
-      <div className="mb-10">
-        <span className={cn("inline-block bg-warning-300 px-3 py-1 font-mono text-theme-xs font-bold uppercase tracking-[0.2em] text-gray-900", BRUT)}>
-          Bảo hành
-        </span>
-        <h1 className="mt-4 font-mono text-4xl font-extrabold uppercase leading-[0.95] tracking-tight text-gray-900 dark:text-white md:text-6xl">
-          Tra cứu<br />bảo hành
-        </h1>
-        <p className="mt-4 max-w-lg font-mono text-theme-sm text-gray-600 dark:text-gray-400">
-          Kiểm tra tình trạng bảo hành sản phẩm bằng mã phiếu, số serial hoặc IMEI của thiết bị.
-        </p>
-      </div>
-
+      <SectionTitle label="Hỗ trợ sau mua" title="Tra cứu bảo hành" image="popout/gaming">
+        <p>Kiểm tra thời hạn bảo hành bằng mã phiếu hoặc số serial trên máy.</p>
+      </SectionTitle>
       {/* ── Benefits ── */}
       <div className="mb-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {BENEFITS.map((b) => (
@@ -316,20 +300,20 @@ export default function WarrantyPage() {
         <div className={cn("bg-white p-6 dark:bg-gray-900", BRUT, SHADOW)}>
 
           {/* Tab switcher */}
-          <div className={cn("mb-6 grid grid-cols-2", BRUT)}>
+          <div className={cn("mb-6 grid grid-cols-2 overflow-hidden", BRUT)}>
             {[
               { key: "warranty" as const, label: "Phiếu bảo hành" },
               { key: "imei" as const, label: "Tra cứu IMEI" },
-            ].map(({ key, label }, i) => (
+            ].map(({ key, label }) => (
               <button
                 key={key}
                 type="button"
                 onClick={() => setTab(key)}
+                aria-pressed={key === tab}
                 className={cn(
-                  "py-3 font-mono text-theme-sm font-bold uppercase tracking-wide transition-colors",
-                  i === 0 && "border-r-2 border-gray-900 dark:border-white",
+                  "py-3 text-sm font-semibold transition-colors",
                   tab === key
-                    ? "bg-gray-900 text-white dark:bg-white dark:text-gray-900"
+                    ? "bg-brand-500 text-white"
                     : "bg-white text-gray-600 hover:bg-gray-50 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-white/5",
                 )}
               >

@@ -2,13 +2,14 @@ import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { authApi } from "@/api/auth.api";
 import { useAuth } from "@/context/AuthContext";
-import { useToast } from "@/context/ToastContext";
+import { isAxiosError } from "axios";
+import { usePopup } from "@/context/PopupContext";
 import { Button } from "@/components/ui/Button";
 import { AuthShell, AuthInput, AuthIcons } from "./AuthShell";
 
 export default function LoginPage() {
   const { login } = useAuth();
-  const toast = useToast();
+  const popup = usePopup();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTo =
@@ -17,31 +18,54 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
-  const [error, setError]               = useState<string | null>(null);
   const [submitting, setSubmitting]     = useState(false);
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
   const [resending, setResending]       = useState(false);
   const [resent, setResent]             = useState(false);
 
-  const onSubmit = async (e: FormEvent) => {
+  const onSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setError(null);
+    const form = e.currentTarget;
+    const retry = {
+      label: "Nhập lại",
+      onDismiss: () => {
+        const field = form.querySelector<HTMLInputElement>('[autocomplete="current-password"]');
+        field?.focus();
+        field?.select();
+      },
+      secondary: { label: "Quên mật khẩu?", action: () => navigate("/auth/forgot") },
+    };
+    setUnverifiedEmail(null);
+    setResent(false);
+    if (password.length < 6) {
+      popup.error("Mật khẩu quá ngắn", "Mật khẩu cần có ít nhất 6 ký tự. Vui lòng nhập lại để tiếp tục.", retry);
+      return;
+    }
     setSubmitting(true);
     try {
       const user = await login({ email, password, rememberMe: remember });
-      toast.success(`Chào mừng, ${user.fullName}!`, "Đăng nhập thành công.");
+      popup.success(`Chào mừng, ${user.fullName}!`, "Đăng nhập thành công.");
       const to = redirectTo === "/auth/login" ? "/" : redirectTo;
-      navigate(["Admin", "Manager"].includes(user.role) ? "/admin" : to, {
+      // Nhân viên (có quyền quản trị) vào thẳng trang quản trị, trừ khi đang quay lại một trang cụ thể
+      navigate(user.isStaff && to === "/" ? "/admin" : to, {
         replace: true,
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Đăng nhập thất bại";
-      if (msg === "EMAIL_NOT_VERIFIED") {
+      const response = isAxiosError(err) ? err.response : undefined;
+      const status = response?.status;
+      const message = response?.data?.message ?? (err instanceof Error ? err.message : "");
+      if (message === "EMAIL_NOT_VERIFIED" || response?.data?.errors?.includes?.("EMAIL_NOT_VERIFIED")) {
         setUnverifiedEmail(email);
-        setError(null);
+      } else if (status === 401 || message === "Invalid email or password") {
+        popup.error("Đăng nhập thất bại", "Email hoặc mật khẩu chưa đúng. Vui lòng kiểm tra và nhập lại.", retry);
+      } else if (status === 400 || status === 422) {
+        popup.error("Đăng nhập thất bại", "Vui lòng kiểm tra lại địa chỉ email và mật khẩu của bạn.", retry);
+      } else if (status === 403 || status === 423) {
+        popup.warning("Tài khoản bị hạn chế", "Bạn vui lòng thử lại sau hoặc liên hệ LaptopShop để được hỗ trợ.");
+      } else if (status === 429) {
+        popup.warning("Quá nhiều lần đăng nhập", "Vui lòng chờ một lát rồi thử lại.");
       } else {
-        setError(msg);
-        toast.error("Đăng nhập thất bại", msg);
+        popup.error("Chưa thể đăng nhập", "Không thể kết nối với dịch vụ đăng nhập. Vui lòng thử lại sau.");
       }
     } finally {
       setSubmitting(false);
@@ -98,15 +122,6 @@ export default function LoginPage() {
           </Link>
         </div>
 
-        {error && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-error-200 bg-error-50 px-3.5 py-3 text-theme-sm text-error-600 dark:border-error-500/30 dark:bg-error-500/10 dark:text-error-400">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5 shrink-0">
-              <circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" />
-            </svg>
-            <span>{error}</span>
-          </div>
-        )}
-
         {unverifiedEmail && (
           <div className="rounded-xl border border-warning-200 bg-warning-50 p-4 dark:border-warning-500/30 dark:bg-warning-500/10">
             <p className="flex items-center gap-2 text-theme-sm font-medium text-warning-700 dark:text-warning-300">
@@ -127,9 +142,9 @@ export default function LoginPage() {
                   try {
                     await authApi.resendVerification(unverifiedEmail);
                     setResent(true);
-                    toast.success("Đã gửi lại!", "Kiểm tra hộp thư của bạn.");
+                    popup.success("Đã gửi lại!", "Kiểm tra hộp thư của bạn.");
                   } catch {
-                    toast.error("Gửi thất bại");
+                    popup.error("Gửi thất bại", "Vui lòng thử gửi lại email sau.");
                   } finally { setResending(false); }
                 }}
                 className="mt-2 text-theme-xs font-semibold text-warning-700 underline-offset-2 hover:underline disabled:opacity-50 dark:text-warning-300"

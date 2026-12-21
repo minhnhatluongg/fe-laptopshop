@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { productDetailApi } from "@/api";
 import { cartApi } from "@/api/cart.api";
 import { giftApi, type ProductGiftItemDto } from "@/api/gift.api";
-import { variantApi, type ProductVariantDto } from "@/api/variant.api";
+import { commerceError } from "./useCheckout";
 import { emitCartUpdated, flyToCart } from "@/utils/cartEvents";
 import { guestCart } from "@/utils/guestCart";
 import type {
@@ -16,7 +16,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import { useConfirm } from "@/components/ui/ConfirmModal";
 import { Badge } from "@/components/ui/Badge";
-import { formatVND, formatDateTime } from "@/utils/format";
+import { formatVND, formatDateTime, formatDiscount } from "@/utils/format";
 import { getImageUrl, IMAGE_PLACEHOLDER } from "@/utils/image";
 import { cn } from "@/utils/cn";
 
@@ -35,6 +35,7 @@ import { cn } from "@/utils/cn";
 const ADMIN_ROLES = ["Admin", "Manager"];
 
 export default function ProductDetailPage() {
+  const navigate = useNavigate();
   const { slug } = useParams<{ slug: string }>();
   const { user, isAuthenticated } = useAuth();
   const toast = useToast();
@@ -80,7 +81,9 @@ export default function ProductDetailPage() {
     setComments(cmts);
     setReviews(rvs);
     const main = detail.images?.find((i) => i.isMain) ?? detail.images?.[0];
-    if (main?.imageUrl) setActiveImage(main.imageUrl);
+    setVariantId(detail.defaultVariantId ?? null);
+    setQty(1);
+    setActiveImage(detail.imageUrl || main?.imageUrl || detail.mainImageUrl || "");
   }, [slug, isNumericId]);
 
   useEffect(() => {
@@ -96,6 +99,7 @@ export default function ProductDetailPage() {
 
   const finalPrice = useMemo(() => {
     if (!product) return 0;
+    if (product.finalPrice != null) return product.finalPrice;
     return product.discount
       ? Math.round(product.price * (1 - product.discount / 100))
       : product.price;
@@ -105,67 +109,36 @@ export default function ProductDetailPage() {
     !!user && (user.id === ownerId || ADMIN_ROLES.includes(user.role));
 
   // ----- Variants -----
-  const [variants, setVariants] = useState<ProductVariantDto[]>([]);
+  const [variantId, setVariantId] = useState<number | null>(null);
   const [gifts, setGifts] = useState<ProductGiftItemDto[]>([]);
-  const [selectedAttrs, setSelectedAttrs] = useState<Record<string, string>>({});
-
   useEffect(() => {
     if (!productId) return;
-    variantApi.getByProduct(productId).then(setVariants).catch(() => {});
     giftApi.getByProduct(productId).then(setGifts).catch(() => setGifts([]));
   }, [productId]);
 
-  // Group attribute options from all active variants
-  const attrGroups = useMemo(() => {
-    const map = new Map<string, string[]>();
-    variants.filter((v) => v.isActive).forEach((v) => {
-      v.attributes.forEach((a) => {
-        if (!map.has(a.attributeName)) map.set(a.attributeName, []);
-        if (!map.get(a.attributeName)!.includes(a.value))
-          map.get(a.attributeName)!.push(a.value);
-      });
-    });
-    return Array.from(map.entries()).map(([name, values]) => ({ name, values }));
-  }, [variants]);
-
-  // Find matched variant from current selection
-  const selectedVariant = useMemo<ProductVariantDto | null>(() => {
-    if (attrGroups.length === 0) return null;
-    const selCount = Object.keys(selectedAttrs).length;
-    if (selCount === 0) return null;
-    return variants.find(
-      (v) =>
-        v.isActive &&
-        v.attributes.length === attrGroups.length &&
-        attrGroups.every(({ name }) => {
-          const sel = selectedAttrs[name];
-          return sel && v.attributes.some((a) => a.attributeName === name && a.value === sel);
-        }),
-    ) ?? null;
-  }, [selectedAttrs, variants, attrGroups]);
-
-  const allAttrsSelected = attrGroups.length > 0 && attrGroups.every(({ name }) => !!selectedAttrs[name]);
-
-  // Effective price / stock (from variant if selected, else product)
-  const effectivePrice    = selectedVariant?.price ?? null;
-  const effectiveCompare  = selectedVariant?.compareAtPrice ?? null;
-  const effectiveStock    = selectedVariant != null ? selectedVariant.stockQuantity : (product?.inStock ?? 0);
+  const variants = product?.variants ?? [];
+  const selectedVariant = variants.find(v => v.id === variantId);
+  const needsVariant = product?.hasVariants && !selectedVariant;
+  const effectivePrice = selectedVariant?.finalPrice ?? null;
+  const effectiveCompare = selectedVariant?.listPrice;
+  const available = selectedVariant?.isAvailable ?? product?.isAvailable ?? !!product?.inStock;
+  const stock = selectedVariant && variants.length > 1 ? null : product?.inStock;
 
   // ----- Cart -----
   const [qty, setQty] = useState(1);
   const [addingToCart, setAddingToCart] = useState(false);
   const addBtnRef = useRef<HTMLButtonElement>(null);
 
-  const handleAddToCart = async () => {
-    if (!productId) return;
+  const handleAddToCart = async (buyNow = false) => {
+    if (!productId || needsVariant || !available || addingToCart) return;
     setAddingToCart(true);
     try {
       if (isAuthenticated) {
-        await cartApi.addItem(productId, qty);
+        await cartApi.addItem(productId, qty, variantId);
         emitCartUpdated(qty);
       } else {
         // GUEST — lưu local, không gọi API
-        guestCart.add(productId, qty);
+        guestCart.add(productId, qty, variantId);
         toast.info(
           "🎁 Đăng ký để nhận ưu đãi",
           "Thành viên được tặng coupon và tích điểm khi mua hàng.",
@@ -173,8 +146,9 @@ export default function ProductDetailPage() {
       }
       flyToCart(addBtnRef.current);
       toast.success("Đã thêm vào giỏ hàng!", product?.name);
+      if (buyNow) navigate("/cart");
     } catch (e) {
-      toast.error("Thêm vào giỏ thất bại", e instanceof Error ? e.message : undefined);
+      toast.error("Thêm vào giỏ thất bại", commerceError(e).message);
     } finally {
       setAddingToCart(false);
     }
@@ -275,7 +249,11 @@ export default function ProductDetailPage() {
     );
   }
 
-  const specRows: Array<[string, string]> = product.specification
+  const gear = product.groupCode && product.groupCode !== "laptop";
+  const discount = gear ? product.discountPercent : product.discount;
+  const specRows: Array<[string, string]> = gear && product.specs?.length
+    ? product.specs.map(spec => [spec.name, spec.display])
+    : product.specification
     ? ([
         ["CPU", product.specification.cpu],
         ["RAM", product.specification.ram],
@@ -292,10 +270,11 @@ export default function ProductDetailPage() {
   return (
     <div className="mx-auto max-w-screen-xl px-4 py-8 md:px-8">
       {/* ─── Card sản phẩm ────────────────────────────────────────── */}
-      <div className="grid gap-8 rounded-2xl bg-white p-6 shadow-sm dark:bg-gray-900 md:grid-cols-[420px_1fr]">
+      <Link className="mb-5 inline-flex items-center gap-2 text-sm font-semibold text-brand-600 dark:text-brand-400" to={gear ? "/gear/" + product.groupCode : "/products"}>← {gear ? product.categoryName : "Tất cả sản phẩm"}</Link>
+      <div className="grid gap-7 rounded-3xl border border-gray-200 bg-white p-4 shadow-theme-sm sm:p-7 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] dark:border-gray-800 dark:bg-gray-900">
         {/* Gallery */}
-        <div>
-          <div className="aspect-square overflow-hidden rounded-xl bg-gray-50 dark:bg-gray-800">
+        <div className="lg:sticky lg:top-24 lg:self-start">
+          <div className="aspect-[4/3] overflow-hidden rounded-2xl bg-white p-3 ring-1 ring-slate-200">
             <img
               src={activeImage ? getImageUrl(activeImage) : IMAGE_PLACEHOLDER}
               alt={product.name}
@@ -334,11 +313,11 @@ export default function ProductDetailPage() {
           <div className="text-theme-sm text-gray-500 dark:text-gray-400">
             {[product.brandName, product.categoryName].filter(Boolean).join(" • ")}
           </div>
-          <h1 className="mt-2 font-outfit text-2xl font-bold text-gray-900 dark:text-white">
+          <h1 className="mt-2 font-be-vietnam text-2xl font-extrabold text-gray-900 xl:text-3xl dark:text-white">
             {product.name}
           </h1>
 
-          <div className="mt-3 flex items-center gap-3">
+          <div className="mt-3 flex flex-wrap items-center gap-3">
             <StarRow value={Math.round(product.averageRating)} />
             <span className="font-medium text-gray-900 dark:text-white">
               {product.averageRating.toFixed(1)}
@@ -348,75 +327,56 @@ export default function ProductDetailPage() {
             </span>
           </div>
 
-          <div className="mt-5 flex items-baseline gap-3">
+          <div className="mt-5 flex flex-wrap items-baseline gap-3 rounded-2xl bg-brand-50 px-4 py-3 dark:bg-brand-500/10">
             <span className="text-3xl font-bold text-error-500">
               {formatVND(effectivePrice ?? finalPrice)}
             </span>
             {effectivePrice != null ? (
               effectiveCompare != null && effectiveCompare > effectivePrice ? (
-                <span className="text-lg text-gray-400 line-through">{formatVND(effectiveCompare)}</span>
+                <>
+                  <span className="text-lg text-gray-400 line-through">{formatVND(effectiveCompare)}</span>
+                  {!!selectedVariant?.discountPercent && <Badge color="error" variant="light">-{selectedVariant.discountPercent}%</Badge>}
+                </>
               ) : null
-            ) : product.discount ? (
+            ) : discount ? (
               <>
-                <span className="text-lg text-gray-400 line-through">{formatVND(product.price)}</span>
-                <Badge color="error" variant="light">-{product.discount}%</Badge>
+                <span className="text-lg text-gray-400 line-through">{formatVND(gear ? product.listPrice : product.price)}</span>
+                <Badge color="error" variant="light">-{formatDiscount(discount)}</Badge>
               </>
             ) : null}
           </div>
 
           <div className="mt-3 flex items-center gap-3">
-            {effectiveStock > 0 ? (
-              <Badge color="success" variant="light">Còn hàng ({effectiveStock})</Badge>
+            {available ? (
+              <Badge color="success" variant="light">Còn hàng{stock != null && " (" + stock + ")"}</Badge>
             ) : (
               <Badge color="error" variant="light">Hết hàng</Badge>
             )}
           </div>
 
           {/* ─── Variant selector ────────────────────────────── */}
-          {attrGroups.length > 0 && (
-            <div className="mt-5 space-y-4">
-              {attrGroups.map(({ name, values }) => (
-                <div key={name}>
-                  <p className="mb-2 text-theme-sm font-medium text-gray-700 dark:text-gray-300">
-                    {name}:
-                    {selectedAttrs[name] && (
-                      <span className="ml-1 font-semibold text-brand-600 dark:text-brand-400">
-                        {selectedAttrs[name]}
-                      </span>
-                    )}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {values.map((val) => (
-                      <button
-                        key={val}
-                        type="button"
-                        onClick={() =>
-                          setSelectedAttrs((prev) => ({
-                            ...prev,
-                            [name]: prev[name] === val ? "" : val,
-                          }))
-                        }
-                        className={cn(
-                          "rounded-lg border px-3 py-1.5 text-theme-sm font-medium transition",
-                          selectedAttrs[name] === val
-                            ? "border-brand-500 bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-400"
-                            : "border-gray-200 text-gray-700 hover:border-gray-400 dark:border-gray-700 dark:text-gray-300",
-                        )}
-                      >
-                        {val}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-              {allAttrsSelected && !selectedVariant && (
-                <p className="text-theme-sm text-error-500">Cấu hình này hiện không khả dụng.</p>
-              )}
+          {(variants.length > 1 || needsVariant) && (
+            <div className="mt-5">
+              <p className="text-sm font-medium">Chọn phiên bản</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {variants.map(v => (
+                  <button key={v.id} type="button" disabled={!v.isAvailable} aria-pressed={variantId === v.id}
+                    className="rounded-lg border px-3 py-2 text-sm aria-pressed:border-brand-500 aria-pressed:text-brand-600 disabled:opacity-50"
+                    onClick={() => {
+                      setVariantId(v.id);
+                      setQty(1);
+                      setActiveImage(v.imageUrl || product.imageUrl || product.images?.find(i => i.isMain)?.imageUrl || product.images?.[0]?.imageUrl || "");
+                    }}>
+                    {v.options?.map(o => o.attributeName + " " + o.value).join(" · ") || v.name || v.sku}
+                    {!v.isAvailable && " (Hết hàng)"}
+                  </button>
+                ))}
+              </div>
+              {needsVariant && <p className="mt-2 text-sm text-error-500">Vui lòng chọn phiên bản trước khi thêm vào giỏ.</p>}
             </div>
           )}
 
-          {/* ─── Quantity + CTA ──────────────────────────────── */}
-          {effectiveStock > 0 && (!attrGroups.length || (allAttrsSelected && selectedVariant)) && (
+          {available && !needsVariant && (
             <div className="mt-5 space-y-3">
               {/* Quantity stepper */}
               <div className="flex items-center gap-3">
@@ -427,13 +387,13 @@ export default function ProductDetailPage() {
                     className="flex h-10 w-10 items-center justify-center text-gray-500 hover:bg-gray-50 dark:hover:bg-white/5 rounded-l-xl text-lg">−</button>
                   <span className="w-10 text-center text-theme-sm font-semibold text-gray-800 dark:text-white">{qty}</span>
                   <button type="button"
-                    onClick={() => setQty((q) => Math.min(effectiveStock || 99, q + 1))}
+                    onClick={() => setQty((q) => Math.min(stock ?? 99, q + 1))}
                     className="flex h-10 w-10 items-center justify-center text-gray-500 hover:bg-gray-50 dark:hover:bg-white/5 rounded-r-xl text-lg">+</button>
                 </div>
               </div>
 
               {/* Action buttons */}
-              <div className="flex gap-3">
+              <div className="flex flex-col gap-3 sm:flex-row">
                 <button ref={addBtnRef} type="button"
                   onClick={() => void handleAddToCart()}
                   disabled={addingToCart}
@@ -448,11 +408,11 @@ export default function ProductDetailPage() {
                   )}
                   Thêm vào giỏ
                 </button>
-                <Link to="/cart"
+                <button type="button" disabled={addingToCart}
                   className="btn-press flex h-12 flex-1 items-center justify-center rounded-xl bg-brand-500 text-base font-semibold text-white shadow-sm transition-all hover:bg-brand-600 hover:shadow-brand-500/30 hover:shadow-md active:bg-brand-700 active:shadow-none select-none"
-                  onClick={() => void handleAddToCart()}>
+                  onClick={() => void handleAddToCart(true)}>
                   Mua ngay
-                </Link>
+                </button>
               </div>
             </div>
           )}

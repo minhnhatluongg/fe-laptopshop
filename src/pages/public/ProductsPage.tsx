@@ -1,15 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { brandApi } from "@/api/brand.api";
 import { categoryApi } from "@/api/category.api";
 import { productApi } from "@/api/product.api";
 import type { Brand, Category, Product, ProductFilter } from "@/api/types";
-import { Badge } from "@/components/ui/Badge";
-import { GiftHoverBadge } from "@/components/product/GiftHoverBadge";
-import { computeDiscountPrice, formatVND } from "@/utils/format";
-import { getImageUrl, IMAGE_PLACEHOLDER } from "@/utils/image";
-import { cn } from "@/utils/cn";
+import { ArrowDownUp, ArrowRight, ArrowUpRight, BadgePercent, BriefcaseBusiness, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Rows3, Search, Gamepad2, GraduationCap, Grid2X2, Laptop, LayoutGrid, List, Palette, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { Comparison, LaptopCard } from "./RetailShelf";
+import { useShopping } from "./useShopping";
 
+const budgets = [
+  { value: "20", label: "Dưới 20 triệu", min: 0, max: 19999999 },
+  { value: "30", label: "20 – 30 triệu", min: 20000000, max: 30000000 },
+  { value: "more", label: "Trên 30 triệu", min: 30000001, max: undefined },
+];
 const PAGE_SIZES = [12, 24, 48];
 const SORT_OPTIONS = [
   { value: "newest",        label: "Mới nhất",         sortBy: "createdAt",    asc: false },
@@ -30,20 +33,40 @@ function useDebounce<T>(value: T, delay = 400): T {
 
 export default function ProductsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const preview = import.meta.env.DEV && searchParams.get("preview") === "images";
 
+  const [demo, setDemo] = useState<typeof import("./homePreview")>();
+  const [failed, setFailed] = useState(false);
+  const budget = budgets.find(b => b.value === searchParams.get("budget"));
+  const saleOnly = searchParams.get("sale") === "1";
   const [brands, setBrands]         = useState<Brand[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts]     = useState<Product[]>([]);
   const [total, setTotal]           = useState(0);
   const [loading, setLoading]       = useState(true);
 
-  // Filters from URL
-  const [search, setSearch]       = useState(searchParams.get("search") ?? "");
-  const [sort, setSort]           = useState(searchParams.get("sort") ?? "newest");
-  const [brandSlug, setBrandSlug] = useState(searchParams.get("brand") ?? "");
-  const [catSlug, setCatSlug]     = useState(searchParams.get("category") ?? "");
-  const [page, setPage]           = useState(Number(searchParams.get("page")) || 1);
-  const [pageSize, setPageSize]   = useState(Number(searchParams.get("size")) || 12);
+  // Category links, toolbar actions and browser history share one set of filters.
+  const search = searchParams.get("search") ?? "";
+  const sort = searchParams.get("sort") ?? "newest";
+  const brandSlug = searchParams.get("brand") ?? "";
+  const catSlug = searchParams.get("category") ?? "";
+  const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1", 10) || 1);
+  const pageSize = PAGE_SIZES.find(size => size === Number(searchParams.get("size"))) ?? PAGE_SIZES[0];
+
+  function applyFilters(changes: Record<string, string>) {
+    const next = new URLSearchParams(searchParams);
+    if (!("view" in changes)) next.delete("page");
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    setSearchParams(next, { replace: true });
+  }
+  const setPage = (next: number) => {
+    applyFilters({ page: next > 1 ? String(next) : "" });
+    results.current?.scrollIntoView();
+  };
+  const clearFilters = () => applyFilters({ search: "", category: "", brand: "", sale: "", budget: "" });
 
   const debouncedSearch = useDebounce(search);
 
@@ -66,48 +89,60 @@ export default function ProductsPage() {
       search: debouncedSearch || undefined,
       brandId,
       categoryId,
+      minPrice: budget?.min,
+      maxPrice: budget?.max,
+      minDiscount: saleOnly ? 1 : undefined,
       isActive: true,
       sortBy:    sortOpt.sortBy,
       sortOrder: sortOpt.asc ? "asc" : "desc",
     }),
-    [page, pageSize, debouncedSearch, brandId, categoryId, sortOpt],
+    [page, pageSize, debouncedSearch, brandId, categoryId, sortOpt, budget, saleOnly],
   );
-
-  // Sync URL params
-  useEffect(() => {
-    const p: Record<string, string> = {};
-    if (search)    p.search   = search;
-    if (sort !== "newest") p.sort = sort;
-    if (brandSlug) p.brand    = brandSlug;
-    if (catSlug)   p.category = catSlug;
-    if (page > 1)  p.page     = String(page);
-    if (pageSize !== 12) p.size = String(pageSize);
-    setSearchParams(p, { replace: true });
-  }, [search, sort, brandSlug, catSlug, page, pageSize]);
 
   // Load options once
   useEffect(() => {
+    if (preview) return;
+    let active = true;
     Promise.allSettled([
       brandApi.getActive(),
       categoryApi.getAll({ pageSize: 100 }),
     ]).then(([b, c]) => {
+      if (!active) return;
       if (b.status === "fulfilled") setBrands(b.value);
       if (c.status === "fulfilled") setCategories(c.value.items ?? []);
     });
-  }, []);
+    return () => { active = false; };
+  }, [preview]);
 
-  // Load products
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await productApi.getAll(filter);
-      setProducts(res.items ?? []);
-      setTotal(res.totalCount ?? 0);
-    } catch { setProducts([]); setTotal(0); }
-    finally { setLoading(false); }
-  }, [filter]);
-
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    let current = true;
+    async function load() {
+      setLoading(true);
+      setFailed(false);
+      try {
+        const result = preview ? null : await productApi.getAll(filter).catch(() => null);
+        if (!current) return;
+        if (import.meta.env.DEV && preview) {
+          const demo = await import("./homePreview");
+          if (!current) return;
+          setDemo(demo);
+          const data = demo.catalog(catSlug, brandSlug, debouncedSearch, sort, page, pageSize, budget?.min, budget?.max, saleOnly);
+          setBrands(demo.brands);
+          setCategories(demo.catalogCategories);
+          setProducts(data.items);
+          setTotal(data.totalCount);
+        } else {
+          setFailed(!result);
+          setProducts(result?.items ?? []);
+          setTotal(result?.totalCount ?? 0);
+        }
+      } finally {
+        if (current) setLoading(false);
+      }
+    }
+    void load();
+    return () => { current = false; };
+  }, [filter, preview, catSlug, brandSlug, debouncedSearch, sort, page, pageSize, budget, saleOnly]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   // API categories hiện chỉ trả {id, name, slug, description} — KHÔNG có parentId/isActive/displayOrder.
@@ -123,474 +158,274 @@ export default function ProductsPage() {
       .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
   }, [categories]);
 
-  const resetPage = () => setPage(1);
 
+  const [draft, setDraft] = useState({ category: "", budget: "", brand: "", sale: "" });
+  const [guide, setGuide] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const results = useRef<HTMLElement>(null);
+  const listMode = searchParams.get("view") === "list";
+  const itemUrl = (p: Product) => {
+    if (!preview) return "/products/" + p.slug;
+    const next = new URLSearchParams(searchParams);
+    next.set("item", p.slug);
+    return "?" + next;
+  };
+  const { controls, clear } = useShopping(preview, itemUrl);
+  const brand = brands.find(b => b.slug === brandSlug);
+  const category = categories.find(c => c.slug === catSlug);
+  const filters = [
+    { key: "category", label: category?.name || catSlug },
+    { key: "brand", label: brand?.name || brandSlug },
+    { key: "budget", label: budget?.label },
+    { key: "search", label: search },
+    { key: "sale", label: saleOnly ? "Đang giảm giá" : "" },
+  ].filter(f => !!f.label);
+  function showOptions(finder: boolean) {
+    setGuide(finder);
+    setDraft({ category: catSlug, budget: budget?.value || "", brand: finder ? "" : brandSlug, sale: !finder && saleOnly ? "1" : "" });
+    dialog.current?.showModal();
+  }
   return (
-    <div className="mx-auto max-w-screen-2xl px-4 py-8 md:px-8">
-      {/* Page title */}
-      <div className="mb-6">
-        <h1 className="font-outfit text-2xl font-bold tracking-tight text-gray-900 dark:text-white md:text-3xl">
-          {brandSlug
-            ? `${brands.find((b) => b.slug === brandSlug)?.name ?? "Thương hiệu"}`
-            : catSlug
-            ? `${categories.find((c) => c.slug === catSlug)?.name ?? "Danh mục"}`
-            : "Tất cả sản phẩm"}
-        </h1>
-        <p className="mt-1.5 text-theme-sm text-gray-500 dark:text-gray-400">
-          {loading
-            ? "Đang tải sản phẩm..."
-            : <><span className="font-semibold text-gray-700 dark:text-gray-300">{total.toLocaleString()}</span> sản phẩm</>}
-        </p>
-      </div>
+    <div className="retail-wrap shop-catalog">
+      {demo && <demo.Offers />}
+      <section className="finder-hero">
+        <img src="/images/catalog/guide.webp" alt="" fetchPriority="high" />
+        <div>
+          <h1>Laptop <span>đúng gu.</span></h1>
+          <p>Chọn theo nhu cầu, vừa tầm ngân sách.</p>
+          <button className="ink-action" onClick={() => showOptions(true)}>
+            <Sparkles size={17} /> Tìm máy phù hợp <ArrowUpRight size={17} />
+          </button>
+        </div>
+      </section>
 
-      <div className="flex gap-6 lg:items-start">
-        {/* ── Sidebar filters ────────────────────────────────────────── */}
-        <aside className="hidden w-60 shrink-0 space-y-7 lg:sticky lg:top-20 lg:block">
-          {/* Categories */}
-          <FilterSection title="Danh mục">
-            <FilterChip active={!catSlug} onClick={() => { setCatSlug(""); resetPage(); }}>
-              Tất cả
-            </FilterChip>
-            {displayCats.map((c) => (
-              <FilterChip
-                key={c.id}
-                active={catSlug === c.slug}
-                onClick={() => { setCatSlug(c.slug); resetPage(); }}
-              >
-                {c.name}
-              </FilterChip>
-            ))}
-          </FilterSection>
-
-          {/* Brands */}
-          <FilterSection title="Thương hiệu">
-            <FilterChip active={!brandSlug} onClick={() => { setBrandSlug(""); resetPage(); }}>
-              Tất cả
-            </FilterChip>
-            {brands.map((b) => (
-              <FilterChip
-                key={b.id}
-                active={brandSlug === b.slug}
-                onClick={() => { setBrandSlug(b.slug!); resetPage(); }}
-              >
-                {b.name}
-              </FilterChip>
-            ))}
-          </FilterSection>
-        </aside>
-
-        {/* ── Main content ────────────────────────────────────────────── */}
-        <div className="flex-1 min-w-0">
-          {/* Toolbar */}
-          <div className="mb-5 flex flex-wrap items-center gap-3">
-            {/* Search */}
-            <div className="relative flex-1 min-w-[200px]">
-              <input
-                type="search"
-                placeholder="Tìm sản phẩm..."
-                value={search}
-                onChange={(e) => { setSearch(e.target.value); resetPage(); }}
-                className="h-10 w-full rounded-xl border border-gray-200 bg-white pl-10 pr-3 text-theme-sm text-gray-800 focus:border-brand-400 focus:outline-none dark:border-gray-800 dark:bg-gray-900 dark:text-gray-200"
-              />
-              <svg className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
-              </svg>
-            </div>
-
-            {/* Mobile category + brand chips */}
-            <div className="flex gap-1.5 overflow-x-auto no-scrollbar lg:hidden">
-              <select
-                value={catSlug}
-                onChange={(e) => { setCatSlug(e.target.value); resetPage(); }}
-                className="h-10 rounded-xl border border-gray-200 bg-white px-3 text-theme-xs text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 focus:outline-none"
-              >
-                <option value="">Danh mục</option>
-                {displayCats.map((c) => <option key={c.id} value={c.slug}>{c.name}</option>)}
-              </select>
-              <select
-                value={brandSlug}
-                onChange={(e) => { setBrandSlug(e.target.value); resetPage(); }}
-                className="h-10 rounded-xl border border-gray-200 bg-white px-3 text-theme-xs text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 focus:outline-none"
-              >
-                <option value="">Thương hiệu</option>
-                {brands.map((b) => <option key={b.id} value={b.slug!}>{b.name}</option>)}
-              </select>
-            </div>
-
-            {/* Sort */}
-            <select
-              value={sort}
-              onChange={(e) => { setSort(e.target.value); resetPage(); }}
-              className="h-10 rounded-xl border border-gray-200 bg-white px-3 text-theme-sm text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 focus:outline-none"
-            >
-              {SORT_OPTIONS.map((s) => (
-                <option key={s.value} value={s.value}>{s.label}</option>
-              ))}
-            </select>
-
-            {/* Page size — segmented control */}
-            <div className="inline-flex h-10 items-center rounded-xl border border-gray-200 p-0.5 dark:border-gray-700">
-              {PAGE_SIZES.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => { setPageSize(s); resetPage(); }}
-                  className={cn(
-                    "h-9 w-9 rounded-lg text-theme-xs font-semibold transition-colors",
-                    pageSize === s
-                      ? "bg-brand-500 text-white"
-                      : "text-gray-500 hover:text-brand-500 dark:text-gray-400",
-                  )}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-
-            {/* Clear filters */}
-            {(catSlug || brandSlug || search) && (
-              <button
-                type="button"
-                onClick={() => { setSearch(""); setCatSlug(""); setBrandSlug(""); resetPage(); }}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-gray-200 px-3 text-theme-sm text-gray-500 transition-colors hover:border-error-300 hover:text-error-500 dark:border-gray-700"
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
-                Xoá bộ lọc
-              </button>
-            )}
+      <section className="catalog-main" ref={results} aria-label="Danh sách laptop">
+        <header className="catalog-heading">
+          <h2>Khám phá laptop</h2>
+          <div className="use-tabs no-scrollbar" aria-label="Nhu cầu">
+            <button aria-pressed={!catSlug} onClick={() => applyFilters({ category: "" })}><LayoutGrid />Tất cả</button>
+            {displayCats.map(c => {
+              const Icon = /gaming/.test(c.slug) ? Gamepad2 : /van-phong|office/.test(c.slug) ? BriefcaseBusiness :
+                /do-hoa|studio/.test(c.slug) ? Palette : /hoc-tap/.test(c.slug) ? GraduationCap : Laptop;
+              return <button aria-pressed={c.slug === catSlug} key={c.id} onClick={() => applyFilters({ category: c.slug })}>
+                <Icon />{c.name.replace(/^laptop\s+/i, "")}
+              </button>;
+            })}
           </div>
-
-          {/* Product grid */}
-          {loading ? (
-            <div className="grid gap-5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
-              {Array.from({ length: pageSize }).map((_, i) => (
-                <ProductSkeleton key={i} />
-              ))}
-            </div>
-          ) : products.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-gray-200 py-20 text-center dark:border-gray-800">
-              <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-gray-100 text-gray-400 dark:bg-gray-800 dark:text-gray-500">
-                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
-                </svg>
-              </div>
-              <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                Không tìm thấy sản phẩm
-              </h3>
-              <p className="mt-2 max-w-xs text-theme-sm text-gray-500">
-                Thử thay đổi bộ lọc hoặc từ khoá tìm kiếm.
-              </p>
-              <button
-                type="button"
-                onClick={() => { setSearch(""); setCatSlug(""); setBrandSlug(""); resetPage(); }}
-                className="mt-5 inline-flex h-10 items-center rounded-lg bg-brand-500 px-4 text-theme-sm font-medium text-white transition-colors hover:bg-brand-600 active:scale-[0.98]"
-              >
-                Xem tất cả sản phẩm
-              </button>
-            </div>
-          ) : (
-            <div className="grid gap-5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
-              {products.map((p) => <ProductCard key={p.id} product={p} />)}
-            </div>
-          )}
-
-          {/* Pagination */}
-          {!loading && totalPages > 1 && (
-            <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-theme-sm text-gray-500 dark:text-gray-400">
-                {(page - 1) * pageSize + 1}-{Math.min(page * pageSize, total)} / {total} sản phẩm
-              </p>
-              <div className="flex items-center gap-1.5">
-                <PaginationBtn disabled={page <= 1} onClick={() => setPage(1)}>«</PaginationBtn>
-                <PaginationBtn disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>‹</PaginationBtn>
+        </header>
+        <div className="catalog-toolbar">
+          <button className="all-filters" onClick={() => showOptions(false)}>
+            <SlidersHorizontal size={16} />Bộ lọc{filters.length ? " (" + filters.length + ")" : ""}
+          </button>
+          <Pick label="Thương hiệu" reset="Tất cả thương hiệu" value={brandSlug} change={brand => applyFilters({ brand })}
+            options={brands.filter(b => b.slug).map(b => ({ label: b.name, value: b.slug! }))} />
+          <Pick label="Giá niêm yết" reset="Tất cả mức giá" value={budget?.value || ""} change={budget => applyFilters({ budget })} options={budgets} />
+          <button className="sale-switch" aria-pressed={saleOnly} onClick={() => applyFilters({ sale: saleOnly ? "" : "1" })}>
+            <BadgePercent size={17} /> Đang giảm giá
+          </button>
+          <Pick label="Sắp xếp" value={sortOpt.value} change={sort => applyFilters({ sort })} options={SORT_OPTIONS} variant="sort" />
+          <div className="layout-switch">
+            <button aria-label="Dạng lưới" aria-pressed={!listMode} onClick={() => applyFilters({ view: "" })}><Grid2X2 /></button>
+            <button aria-label="Dạng danh sách" aria-pressed={listMode} onClick={() => applyFilters({ view: "list" })}><List /></button>
+          </div>
+        </div>
+        {!!filters.length && <div className="active-filters">
+          {filters.map(f => <button key={f.key} onClick={() => applyFilters({ [f.key]: "" })}>{f.label}<X size={14} /></button>)}
+          <button onClick={clearFilters}>Xóa tất cả</button>
+        </div>}
+        {loading ? <div className="catalog-grid" role="status" aria-label="Đang tải">
+          {Array.from({ length: 4 }, (_, i) => <div className="catalog-skeleton" key={i} />)}
+        </div> : products.length ? (
+          <div className={"catalog-grid" + (listMode ? " is-list" : "")}>
+            {products.map(product => <LaptopCard key={product.id} product={product} {...controls} />)}
+          </div>
+        ) : <div className="catalog-empty">
+          <Laptop size={36} />
+          <h3>{failed ? "Chưa tải được danh mục" : "Chưa có laptop phù hợp"}</h3>
+          {failed ? <button onClick={() => window.location.reload()}>Tải lại</button> :
+            filters.length ? <button onClick={clearFilters}>Xóa bộ lọc và xem tất cả</button> : <Link to="/contact">Nhận tư vấn</Link>}
+        </div>}
+        {total > 0 && !loading && (
+          <div className="catalog-end">
+            <Pick label="Hiển thị mỗi trang" variant="size" value={String(pageSize)}
+              options={PAGE_SIZES.map(size => ({ value: String(size), label: size + " / trang" }))}
+              change={size => {
+                applyFilters({ size });
+                results.current?.scrollIntoView();
+              }} />
+            {totalPages > 1 && (
+              <nav aria-label="Phân trang" className="catalog-pages">
+                <PaginationBtn label="Trang đầu" disabled={page <= 1} onClick={() => setPage(1)}><ChevronsLeft /></PaginationBtn>
+                <PaginationBtn label="Trang trước" disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft /></PaginationBtn>
                 {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                  const p = totalPages <= 5 ? i + 1
-                    : page <= 3 ? i + 1
-                    : page >= totalPages - 2 ? totalPages - 4 + i
-                    : page - 2 + i;
+                  const p = Math.max(1, Math.min(page - 2, totalPages - 4)) + i;
                   return (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => setPage(p)}
-                      className={cn(
-                        "h-9 min-w-[36px] rounded-lg px-2 text-theme-sm font-medium transition-colors",
-                        p === page
-                          ? "bg-brand-500 text-white"
-                          : "border border-gray-200 text-gray-600 hover:border-brand-300 hover:text-brand-500 dark:border-gray-700 dark:text-gray-400",
-                      )}
-                    >
+                    <button key={p} type="button" aria-label={`Trang ${p}`}
+                      aria-current={p === page ? "page" : undefined} onClick={() => setPage(p)}>
                       {p}
                     </button>
                   );
                 })}
-                <PaginationBtn disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>›</PaginationBtn>
-                <PaginationBtn disabled={page >= totalPages} onClick={() => setPage(totalPages)}>»</PaginationBtn>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-function FilterSection({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <h4 className="mb-3 text-theme-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-        {title}
-      </h4>
-      <div className="flex flex-col gap-1">{children}</div>
-    </div>
-  );
-}
-
-function FilterChip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "rounded-lg px-3 py-2 text-left text-theme-sm transition-colors",
-        active
-          ? "bg-brand-50 font-semibold text-brand-600 dark:bg-brand-500/[0.12] dark:text-brand-400"
-          : "text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/5",
-      )}
-    >
-      {children}
-    </button>
-  );
-}
-
-function PaginationBtn({ disabled, onClick, children }: { disabled: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      className="h-9 min-w-[36px] rounded-lg border border-gray-200 px-2 text-gray-600 hover:border-brand-300 hover:text-brand-500 disabled:opacity-40 dark:border-gray-700 dark:text-gray-400"
-    >
-      {children}
-    </button>
-  );
-}
-
-function ProductCard({ product: p }: { product: Product }) {
-  const finalPrice = computeDiscountPrice(p.price, p.discount);
-  const hasDiscount = (p.discount ?? 0) > 0;
-
-  // Gộp pin + cân nặng ("60Wh • 1.4kg") để tiết kiệm dòng
-  const batteryWeight = [p.battery, p.weight].filter(Boolean).join(" · ");
-  const screen = p.screen;
-  const rating = p.averageRating ?? 0;
-  const totalReviews = p.totalReviews ?? 0;
-
-  // Ảnh: main trước, rồi các ảnh còn lại theo displayOrder
-  const images = (() => {
-    if (p.productImages && p.productImages.length > 0) {
-      return [...p.productImages]
-        .filter((i) => i.isActive !== false && i.imageUrl)
-        .sort((a, b) => {
-          if (a.isMain && !b.isMain) return -1;
-          if (!a.isMain && b.isMain) return 1;
-          return (a.displayOrder ?? 0) - (b.displayOrder ?? 0);
-        })
-        .map((i) => i.imageUrl as string);
-    }
-    return p.mainImageUrl ? [p.mainImageUrl] : [""];
-  })();
-
-  const [idx, setIdx] = useState(0);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const handleMouseEnter = () => {
-    if (images.length < 2) return;
-    let cur = 1;
-    setIdx(cur);
-    timerRef.current = setInterval(() => {
-      cur = cur >= images.length - 1 ? 1 : cur + 1;
-      setIdx(cur);
-    }, 800);
-  };
-
-  const handleMouseLeave = () => {
-    if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
-    setIdx(0);
-  };
-
-  useEffect(() => () => { if (timerRef.current) clearInterval(timerRef.current); }, []);
-
-  return (
-    <Link
-      to={`/products/${p.slug}`}
-      className="group relative flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white transition-all duration-200 hover:-translate-y-1 hover:border-brand-200 hover:shadow-theme-lg dark:border-gray-800 dark:bg-white/[0.03] dark:hover:border-brand-500/30"
-    >
-      {p.hasGifts && (
-        <div className="absolute right-3 top-3 z-20"
-          onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}>
-          <GiftHoverBadge productId={p.id} />
-        </div>
-      )}
-      <div
-        className="relative aspect-4/3 overflow-hidden bg-gray-50 dark:bg-gray-900"
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={handleMouseLeave}
-      >
-        {images.map((url, i) => (
-          <img
-            key={url + i}
-            src={getImageUrl(url) || IMAGE_PLACEHOLDER}
-            onError={(e) => { (e.target as HTMLImageElement).src = IMAGE_PLACEHOLDER; }}
-            alt={p.name}
-            loading="lazy"
-            className={cn(
-              "absolute inset-0 h-full w-full object-contain p-3 transition-opacity duration-500",
-              i === idx ? "opacity-100" : "opacity-0",
+                <PaginationBtn label="Trang sau" disabled={page >= totalPages} onClick={() => setPage(page + 1)}><ChevronRight /></PaginationBtn>
+                <PaginationBtn label="Trang cuối" disabled={page >= totalPages} onClick={() => setPage(totalPages)}><ChevronsRight /></PaginationBtn>
+              </nav>
             )}
-          />
-        ))}
-        {hasDiscount && (
-          <div className="absolute left-3 top-3 z-10">
-            <Badge color="error" variant="solid" size="sm">-{p.discount}%</Badge>
           </div>
         )}
-        {images.length > 1 && (
-          <div className="absolute bottom-2 left-1/2 flex -translate-x-1/2 gap-1 opacity-0 group-hover:opacity-100 transition-opacity z-10">
-            {images.map((_, i) => (
-              <span
-                key={i}
-                className={cn("h-1 rounded-full transition-all", i === idx ? "w-3 bg-brand-500" : "w-1 bg-gray-300 dark:bg-gray-600")}
-              />
+      </section>
+      {!!controls.selected.length && <Comparison {...controls} clear={clear} />}
+      <dialog className="shop-sheet" ref={dialog} aria-label={guide ? "Tìm máy phù hợp" : "Bộ lọc"}
+        onClick={e => { if (e.target === dialog.current) dialog.current?.close(); }}>
+        <div>
+          <form method="dialog"><h2>{guide ? "Tìm máy phù hợp" : "Bộ lọc"}</h2><button aria-label="Đóng"><X /></button></form>
+          <fieldset>
+            <legend>{guide ? "Bạn dùng laptop để làm gì?" : "Nhu cầu"}</legend>
+            {displayCats.map(c => <button key={c.id} aria-pressed={draft.category === c.slug}
+              onClick={() => setDraft({ ...draft, category: draft.category === c.slug ? "" : c.slug })}>{c.name}</button>)}
+          </fieldset>
+          <fieldset>
+            <legend>{guide ? "Ngân sách của bạn" : "Khoảng giá"} <small>Giá niêm yết</small></legend>
+            {budgets.map(b => <button key={b.value} aria-pressed={draft.budget === b.value}
+              onClick={() => setDraft({ ...draft, budget: draft.budget === b.value ? "" : b.value })}>{b.label}</button>)}
+          </fieldset>
+          {!guide && <>
+            <fieldset>
+              <legend>Thương hiệu</legend>
+              {brands.filter(b => b.slug).map(b => <button key={b.id} aria-pressed={draft.brand === b.slug}
+                onClick={() => setDraft({ ...draft, brand: draft.brand === b.slug ? "" : b.slug! })}>{b.name}</button>)}
+            </fieldset>
+            <label className="discount-only"><input type="checkbox" checked={!!draft.sale}
+              onChange={e => setDraft({ ...draft, sale: e.target.checked ? "1" : "" })} />Chỉ xem máy đang giảm giá</label>
+          </>}
+          <div className="sheet-actions">
+            <button onClick={() => setDraft({ category: "", brand: "", budget: "", sale: "" })}>Đặt lại</button>
+            <button className="ink-action" onClick={() => {
+              applyFilters(guide ? { ...draft, search: "", sort: "price-asc" } : draft);
+              dialog.current?.close();
+              results.current?.scrollIntoView();
+            }}>Xem kết quả <ArrowRight size={16} /></button>
+          </div>
+        </div>
+      </dialog>
+    </div>
+  );
+}
+
+function Pick({ label, value, change, options, variant = "filter", reset }: {
+  label: string; value: string; change: (value: string) => void;
+  options: { value: string; label: string }[]; variant?: "filter" | "sort" | "size"; reset?: string;
+}) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const hovering = useRef(false);
+  const searchable = options.length > 8;
+  const items = reset ? [{ value: "", label: reset }, ...options] : options;
+  const matches = items.filter(item => item.label.toLowerCase().includes(query.trim().toLowerCase()));
+  const current = options.find(o => o.value === value)?.label ?? label;
+  const activeId = matches[active] ? id + "-" + active : undefined;
+
+  function expand() {
+    hovering.current = false;
+    setQuery("");
+    setActive(Math.max(0, items.findIndex(item => item.value === value)));
+    setOpen(true);
+  }
+
+  function close() {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+  }
+
+  function select(next: string) {
+    close();
+    if (next !== value) change(next);
+  }
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const menu = panel.current!;
+    const button = trigger.current!;
+    function position() {
+      const rect = button.getBoundingClientRect();
+      if (!rect.width) return setOpen(false);
+      const below = window.innerHeight - rect.bottom - 16;
+      const above = rect.top - 88; // Reserve the sticky header.
+      const up = below < menu.scrollHeight && above > below;
+      menu.classList.toggle("opens-up", up);
+      menu.style.maxHeight = Math.max(100, up ? above : below) + "px";
+      const left = variant === "sort" ? rect.right - menu.offsetWidth : rect.left;
+      menu.style.left = Math.max(12, Math.min(left, window.innerWidth - menu.offsetWidth - 12)) - rect.left + "px";
+    }
+    position();
+    menu.querySelector<HTMLElement>("input, [role=listbox]")?.focus({ preventScroll: true });
+    window.addEventListener("resize", position);
+    return () => window.removeEventListener("resize", position);
+  }, [open, variant]);
+
+  useLayoutEffect(() => {
+    if (open && activeId && !hovering.current) {
+      document.getElementById(activeId)?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    }
+  }, [open, activeId, query]);
+
+  return (
+    <div className={`catalog-picker ${variant}-pick`}
+      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
+      <button type="button" ref={trigger} className="shop-pick"
+        aria-label={label + (current !== label ? ", " + current : "")}
+        aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? id : undefined}
+        onClick={() => open ? close() : expand()}
+        onKeyDown={e => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); expand(); }
+        }}>
+        {variant === "sort" && <ArrowDownUp size={16} />}
+        {variant === "size" && <Rows3 size={16} />}
+        <span>{current}</span><ChevronDown size={15} />
+      </button>
+      {open && (
+        <div ref={panel} className="pick-panel"
+          onKeyDown={e => {
+            hovering.current = false;
+            if (e.key === "Escape") close();
+            else if (e.key === "Enter" || (!searchable && e.key === " ")) {
+              if (matches[active]) select(matches[active].value);
+            } else if (e.key === "ArrowDown") setActive(Math.min(active + 1, Math.max(0, matches.length - 1)));
+            else if (e.key === "ArrowUp") setActive(Math.max(active - 1, 0));
+            else if (!searchable && e.key === "Home") setActive(0);
+            else if (!searchable && e.key === "End") setActive(matches.length - 1);
+            else return;
+            e.preventDefault();
+            e.stopPropagation();
+          }}>
+          {searchable && <label className="pick-search">
+            <Search size={16} />
+            <input role="combobox" aria-controls={id} aria-expanded="true" aria-activedescendant={activeId}
+              aria-label="Tìm thương hiệu" placeholder="Tìm thương hiệu" autoComplete="off"
+              value={query} onChange={e => { setQuery(e.target.value); setActive(0); }} />
+          </label>}
+          <div id={id} role="listbox" aria-label={label} tabIndex={searchable ? -1 : 0}
+            aria-activedescendant={searchable ? undefined : activeId} className="pick-list"
+            onMouseDown={e => e.preventDefault()}>
+            {matches.map((item, i) => (
+              <div key={item.value} id={id + "-" + i} role="option" aria-selected={item.value === value}
+                data-active={active === i} onMouseMove={() => { hovering.current = true; setActive(i); }} onClick={() => select(item.value)}>
+                {item.label}{item.value === value && <Check size={16} strokeWidth={2.5} />}
+              </div>
             ))}
           </div>
-        )}
-      </div>
-      <div className="flex flex-1 flex-col p-4">
-        <h3 className="line-clamp-2 min-h-[2.5rem] text-theme-sm font-semibold leading-snug text-gray-800 transition-colors group-hover:text-brand-500 dark:text-white/90">
-          {p.name}
-        </h3>
-
-        {/* Specs tóm tắt */}
-        <ul className="mt-3 space-y-1.5 rounded-xl bg-gray-50 px-3 py-2.5 text-theme-xs text-gray-600 dark:bg-white/[0.03] dark:text-gray-300">
-          {p.cpu && <SpecLine icon="cpu" text={p.cpu} />}
-          {p.gpu && <SpecLine icon="gpu" text={p.gpu} />}
-          {(p.ram || p.storage) && (
-            <SpecLine
-              icon="memory"
-              text={[p.ram, p.storage].filter(Boolean).join(" · ")}
-              extra={screen ? { icon: "screen", text: screen } : undefined}
-            />
-          )}
-          {batteryWeight && <SpecLine icon="battery" text={batteryWeight} />}
-        </ul>
-
-        {/* Price + rating — ghim đáy để các card thẳng hàng dù số dòng specs khác nhau */}
-        <div className="mt-auto pt-3">
-          {hasDiscount && (
-            <span className="text-theme-xs text-gray-400 line-through">
-              {formatVND(p.price)}
-            </span>
-          )}
-          <div className="flex items-baseline gap-2">
-            <span className={cn(
-              "font-outfit text-lg font-extrabold",
-              hasDiscount ? "text-error-500" : "text-gray-900 dark:text-white",
-            )}>
-              {formatVND(finalPrice)}
-            </span>
-          </div>
-
-          {/* Rating + total reviews + comments */}
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-theme-xs text-gray-500">
-            <span className="inline-flex items-center gap-1">
-              <StarIcon />
-              <span className="font-semibold text-gray-700 dark:text-gray-200">{rating.toFixed(1)}</span>
-              <span className="text-gray-400">({totalReviews})</span>
-            </span>
-            {(p.totalComments ?? 0) > 0 && (
-              <span className="inline-flex items-center gap-1">
-                <CommentIcon />
-                <span>{p.totalComments}</span>
-              </span>
-            )}
-          </div>
+          {!matches.length && <p role="status">Không tìm thấy thương hiệu</p>}
         </div>
-      </div>
-    </Link>
-  );
-}
-
-// Bộ icon spec — đồng bộ stroke với phần còn lại của codebase, thay cho emoji.
-const SPEC_ICONS: Record<string, string> = {
-  cpu:     "M6 6h12v12H6z|M9 9h6v6H9z|M9 2v2|M15 2v2|M9 20v2|M15 20v2|M2 9h2|M2 15h2|M20 9h2|M20 15h2",
-  gpu:     "M12 2 2 7l10 5 10-5-10-5z|M2 17l10 5 10-5|M2 12l10 5 10-5",
-  memory:  "M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z|M2 12h20|M6 16h.01|M10 16h.01",
-  screen:  "M2 3h20v14H2z|M8 21h8|M12 17v4",
-  battery: "M2 7h15v10H2z|M20 10v4",
-};
-function SpecIcon({ name }: { name: string }) {
-  return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"
-      className="shrink-0 text-gray-400 dark:text-gray-500">
-      {SPEC_ICONS[name].split("|").map((d, i) => <path key={i} d={d} />)}
-    </svg>
-  );
-}
-
-function StarIcon() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" className="shrink-0 text-warning-400">
-      <path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
-    </svg>
-  );
-}
-function CommentIcon() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-gray-400">
-      <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z" />
-    </svg>
-  );
-}
-
-function SpecLine({
-  icon,
-  text,
-  extra,
-}: {
-  icon: string;
-  text: string;
-  extra?: { icon: string; text: string };
-}) {
-  return (
-    <li className="flex items-center gap-1.5">
-      <SpecIcon name={icon} />
-      <span className="truncate">{text}</span>
-      {extra && (
-        <span className="ml-auto flex shrink-0 items-center gap-1 text-gray-500 dark:text-gray-400">
-          <SpecIcon name={extra.icon} />
-          {extra.text}
-        </span>
       )}
-    </li>
-  );
-}
-
-function ProductSkeleton() {
-  return (
-    <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
-      <div className="aspect-[4/3] animate-pulse bg-gray-100 dark:bg-gray-800" />
-      <div className="space-y-2 p-4">
-        <div className="h-3 w-1/4 animate-pulse rounded bg-gray-100 dark:bg-gray-800" />
-        <div className="h-4 w-full animate-pulse rounded bg-gray-100 dark:bg-gray-800" />
-        <div className="h-4 w-2/3 animate-pulse rounded bg-gray-100 dark:bg-gray-800" />
-        <div className="h-5 w-1/3 animate-pulse rounded bg-gray-100 dark:bg-gray-800" />
-      </div>
     </div>
   );
+}
+
+function PaginationBtn({ label, disabled, onClick, children }: {
+  label: string; disabled: boolean; onClick: () => void; children: React.ReactNode;
+}) {
+  return <button type="button" aria-label={label} disabled={disabled} onClick={onClick}>{children}</button>;
 }

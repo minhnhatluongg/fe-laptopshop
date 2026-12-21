@@ -1,0 +1,10 @@
+3D people by vinish.dev, licensed under CC BY 4.0
+https://vinish.dev/free-3d-models/people
+https://creativecommons.org/licenses/by/4.0/
+
+Casual Man — https://models.vinish.dev/people/casual-man.glb
+Casual Woman — https://models.vinish.dev/people/casual-woman.glb
+Business Man — https://models.vinish.dev/people/business-man.glb
+Business Woman — https://models.vinish.dev/people/business-woman.glb
+
+LaptopShop adapts the poses, motion, scale and materials and adds accessories and staff badges. The original GLBs are included in the build.

@@ -23,17 +23,17 @@ export interface CreateGuestOrderRequest {
   shippingMethod?: string | null;
   discountCode?: string | null;
   notes?: string | null;
-  items: { productId: number; quantity: number }[];
+  items: CreateOrderRequest["items"];
 }
 
 export const orderApi = {
   // ----- Customer -----
-  create: (body: CreateOrderRequest) =>
-    unwrap(apiClient.post<ApiResponse<Order>>(BASE, body)),
+  create: (body: CreateOrderRequest, key: string) =>
+    unwrap(apiClient.post<ApiResponse<Order>>(BASE, body, { headers: { "Idempotency-Key": key } })),
 
   /** 🔓 Guest checkout — không cần token. */
-  createGuest: (body: CreateGuestOrderRequest) =>
-    unwrap(apiClient.post<ApiResponse<Order>>(`${BASE}/guest`, body)),
+  createGuest: (body: CreateGuestOrderRequest, key: string) =>
+    unwrap(apiClient.post<ApiResponse<Order>>(`${BASE}/guest`, body, { headers: { "Idempotency-Key": key } })),
 
   myOrders: (params?: { status?: OrderStatus; page?: number; pageSize?: number }) =>
     unwrap(

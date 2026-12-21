@@ -1,0 +1,22 @@
+{
+  "name": "laptopshop-showroom-tools",
+  "private": true,
+  "scripts": {
+    "art": "cd ../.. && node tools/showroom/art.cjs && node tools/showroom/viewer.cjs",
+    "render": "cd ../.. && node tools/showroom/render.cjs --film",
+    "pack:html": "cd ../.. && node tools/showroom/pack.cjs"
+  },
+  "dependencies": {
+    "esbuild": "0.25.12",
+    "@fontsource-variable/montserrat": "5.3.1",
+    "@fontsource-variable/outfit": "5.3.1",
+    "mp4box": "0.5.2",
+    "playwright": "1.66.1",
+    "sharp": "0.35.6",
+    "simple-icons": "14.15.0",
+    "three": "0.180.0"
+  },
+  "optionalDependencies": {
+    "@ffmpeg-installer/win32-x64": "4.1.0"
+  }
+}

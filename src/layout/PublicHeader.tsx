@@ -1,26 +1,35 @@
-import type { ReactNode } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, NavLink, useNavigate } from "react-router-dom";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { TicketPercent, ShoppingCart as CartIcon, UserRound } from "lucide-react";
+import { SavedLaptops } from "@/components/common/SavedLaptops";
 import { useAuth } from "@/context/AuthContext";
 import { cartApi } from "@/api/cart.api";
 import { walletApi } from "@/api/wallet.api";
 import { ThemeToggleButton } from "@/components/common/ThemeToggleButton";
+import { ShopLogo } from "@/components/common/ShopLogo";
+import { ShopSearch } from "@/components/common/ShopSearch";
+import { NotificationBell } from "@/components/common/NotificationBell";
 import { getImageUrl, IMAGE_PLACEHOLDER } from "@/utils/image";
 import { formatVND } from "@/utils/format";
 import { cn } from "@/utils/cn";
 import type { CartItem, ShoppingCart, WalletDto } from "@/api/types";
 
+import { DepartmentMenu, MarketBar } from "@/pages/public/market/Market";
+import "./market.css";
+
 const navLinks = [
   { label: "Trang chủ",   to: "/" },
+  { label: "Giới thiệu",  to: "/about" },
   { label: "Sản phẩm",    to: "/products" },
   { label: "Thương hiệu", to: "/brands" },
   { label: "Khuyến mãi",       to: "/sale" },
+  { label: "Blog",             to: "/blog" },
   { label: "Liên hệ",          to: "/contact" },
-  { label: "Tra cứu bảo hành", to: "/warranty" },
+  { label: "Bảo hành", to: "/warranty" },
 ];
 
 export function PublicHeader() {
-  const { user, isAuthenticated, loading, logout } = useAuth();
+  const { user, isAuthenticated, loading, logout, isStaff } = useAuth();
 
   // ── Cart mini-popup ─────────────────────────────────────────────────────
   const [cartCount, setCartCount]   = useState(0);
@@ -106,13 +115,47 @@ export function PublicHeader() {
   }, [loadCart]);
 
   const navigate  = useNavigate();
+  const location = useLocation();
+  const preview = import.meta.env.DEV && new URLSearchParams(location.search).get("preview") === "images";
+  const promoPage = preview ? location.pathname === "/products" && new URLSearchParams(location.search).get("sort") === "discount" : location.pathname === "/sale";
+  const menu = preview ? navLinks.map(link => {
+    if (link.to === "/sale") return { ...link, to: "/products?preview=images&sort=discount" };
+    if (link.to === "/products") return { ...link, to: "/products?preview=images" };
+    if (link.to === "/brands") return { ...link, to: "/?preview=images#brands" };
+    return link;
+  }) : navLinks;
 
-  // Fix issue #6: compute isAdmin trực tiếp từ user.role (case-insensitive)
-  // Tránh timing issue khi useMemo context chưa update kịp sau navigation
-  const isAdmin = !!user && ["admin", "manager"].includes(user.role?.toLowerCase() ?? "");
+  // Nhân viên có ít nhất một quyền quản trị (theo bảng phân quyền) thì hiện lối vào trang quản trị
+  const isAdmin = !!user && isStaff;
 
   const [mobileOpen, setMobileOpen]   = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const mobileToggle = useRef<HTMLButtonElement>(null);
+  const mobileNav = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const dismiss = (e: Event) => {
+      const target = e.target as Node;
+      if (!mobileToggle.current?.contains(target) && !mobileNav.current?.contains(target)) {
+        setMobileOpen(false);
+      }
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMobileOpen(false);
+        mobileToggle.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [mobileOpen]);
 
   // Fix issue #1: dùng 1 container ref bao cả button + dropdown
   const menuContainerRef = useRef<HTMLDivElement>(null);
@@ -164,45 +207,22 @@ export function PublicHeader() {
   };
 
   return (
-    <header className="sticky top-0 z-40 border-b border-gray-100 bg-white/85 backdrop-blur-md dark:border-gray-800 dark:bg-gray-900/85">
-      <div className="mx-auto flex h-16 max-w-screen-2xl items-center justify-between gap-6 px-4 lg:px-8">
+    <>
+    <MarketBar />
+    <header className="shop-header market-header sticky top-0 z-40 border-b border-gray-100 bg-white/95 backdrop-blur-xl dark:border-gray-800 dark:bg-gray-900/95">
+      <div className="mx-auto flex retail-header h-16 max-w-screen-2xl items-center justify-between gap-1 px-4 lg:gap-4 lg:px-8">
         {/* Logo */}
-        <Link to="/" className="flex shrink-0 items-center gap-2">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-500 text-white">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="3" y="4" width="18" height="12" rx="2" />
-              <path d="M2 20h20" />
-            </svg>
-          </div>
-          <span className="font-outfit text-lg font-bold tracking-tight text-gray-900 dark:text-white">
-            LaptopShop
-          </span>
+        <Link to="/" aria-label="LaptopShop" className={cn("flex shrink-0 items-center", isAuthenticated && "shop-member-logo")} onClick={() => setMobileOpen(false)}>
+          <ShopLogo />
         </Link>
 
-        {/* Nav desktop */}
-        <nav className="hidden flex-1 items-center justify-center gap-1 lg:flex">
-          {navLinks.map((link) => (
-            <NavLink
-              key={link.to}
-              to={link.to}
-              end={link.to === "/"}
-              className={({ isActive }) =>
-                cn(
-                  "relative px-3 py-2 text-theme-sm transition-colors",
-                  isActive
-                    ? "font-semibold text-gray-900 after:absolute after:inset-x-3 after:-bottom-0.5 after:h-0.5 after:rounded-full after:bg-brand-500 dark:text-white"
-                    : "font-medium text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white",
-                )
-              }
-            >
-              {link.label}
-            </NavLink>
-          ))}
-        </nav>
-
-        {/* Actions */}
-        <div className="flex items-center gap-2">
+        <DepartmentMenu catalog={preview ? "/products?preview=images" : "/products"} />
+        <ShopSearch onOpen={() => setMobileOpen(false)} />
+        <Link className="market-offers" to={preview ? "/products?preview=images&sort=discount" : "/sale"}><TicketPercent size={18} />Ưu đãi</Link>
+        <div className="shop-tools flex shrink-0 items-center gap-0.5 sm:gap-2">
           <ThemeToggleButton />
+          <SavedLaptops />
+          <NotificationBell />
 
           {/* ── Mini cart hover popup ── */}
           <div className="relative"
@@ -215,10 +235,7 @@ export function PublicHeader() {
               data-cart-icon
               className="relative flex h-11 w-11 items-center justify-center rounded-lg text-gray-600 transition-colors hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/5"
             >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="9" cy="21" r="1" /><circle cx="20" cy="21" r="1" />
-                <path d="M1 1h4l2.68 13.39A2 2 0 0 0 9.62 16h9.72a2 2 0 0 0 2-1.61L23 6H6" />
-              </svg>
+              <CartIcon size={21} /><b className="market-cart-label">Giỏ hàng</b>
               {cartCount > 0 && (
                 <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-error-500 px-1 text-[10px] font-bold text-white leading-none">
                   {cartCount > 99 ? "99+" : cartCount}
@@ -227,7 +244,7 @@ export function PublicHeader() {
             </Link>
 
             {/* Popup */}
-            {cartOpen && (
+            {cartOpen && (isAuthenticated || !cartCount) && (
               <div className="absolute right-0 top-full z-50 mt-2 w-80 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-xl dark:border-gray-800 dark:bg-gray-900">
                 <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3 dark:border-gray-800">
                   <span className="font-outfit text-base font-semibold text-gray-900 dark:text-white">
@@ -238,7 +255,7 @@ export function PublicHeader() {
                 {!cartData?.items?.length ? (
                   <div className="px-4 py-8 text-center">
                     <p className="text-theme-sm text-gray-400">Giỏ hàng trống</p>
-                    <Link to="/products" onClick={() => setCartOpen(false)}
+                    <Link to={preview ? "/products?preview=images" : "/products"} onClick={() => setCartOpen(false)}
                       className="mt-3 inline-flex text-theme-sm font-medium text-brand-500 hover:text-brand-600">
                       Khám phá sản phẩm →
                     </Link>
@@ -322,7 +339,8 @@ export function PublicHeader() {
               <button
                 type="button"
                 onClick={() => setUserMenuOpen((v) => !v)}
-                className="flex h-11 items-center gap-2 rounded-lg border border-gray-200 px-3 text-theme-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-white/5"
+                aria-label="Menu tài khoản" aria-expanded={userMenuOpen}
+                className="flex h-11 items-center justify-center gap-2 rounded-lg border border-gray-200 px-2 text-theme-sm font-medium text-gray-700 hover:bg-gray-50 md:px-3 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-white/5"
               >
                 <AvatarDisplay size="sm" />
                 <span className="hidden max-w-[110px] truncate md:inline">
@@ -331,7 +349,7 @@ export function PublicHeader() {
                 <svg
                   width="14" height="14" viewBox="0 0 24 24" fill="none"
                   stroke="currentColor" strokeWidth="2"
-                  className={cn("transition-transform duration-200", userMenuOpen && "rotate-180")}
+                  className={cn("hidden transition-transform duration-200 md:block", userMenuOpen && "rotate-180")}
                 >
                   <polyline points="6 9 12 15 18 9" />
                 </svg>
@@ -446,31 +464,23 @@ export function PublicHeader() {
               )}
             </div>
           ) : !loading ? (
-            <div className="hidden items-center gap-2 md:flex">
-              <Link
-                to="/auth/login"
-                className="inline-flex h-11 items-center rounded-lg px-3 text-theme-sm font-medium text-gray-600 transition-colors hover:text-gray-900 dark:text-gray-300 dark:hover:text-white"
-              >
-                Đăng nhập
-              </Link>
-              <Link
-                to="/auth/register"
-                className="inline-flex h-11 items-center rounded-lg bg-brand-500 px-4 text-theme-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-600"
-              >
-                Đăng ký
-              </Link>
-            </div>
+            <Link className="nav-login" to="/auth/login" aria-label="Đăng nhập">
+              <UserRound size={21} /><span><small>Tài khoản</small>Đăng nhập</span>
+            </Link>
           ) : (
             // Placeholder skeleton khi đang load auth — tránh layout shift
-            <div className="h-11 w-32 animate-pulse rounded-lg bg-gray-100 dark:bg-gray-800" />
+            <div className="hidden h-11 w-32 animate-pulse rounded-lg bg-gray-100 md:block dark:bg-gray-800" />
           )}
 
           {/* Mobile menu toggle */}
           <button
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
-            aria-label="Toggle menu"
-            className="flex h-11 w-11 items-center justify-center rounded-lg text-gray-600 transition-colors hover:bg-gray-100 lg:hidden dark:text-gray-300 dark:hover:bg-white/5"
+            ref={mobileToggle}
+            aria-controls={mobileOpen ? "mobile-nav" : undefined}
+            aria-label="Menu"
+            aria-expanded={mobileOpen}
+            className="flex h-11 w-11 items-center justify-center rounded-lg text-gray-600 transition-colors hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/5"
           >
             {mobileOpen ? (
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -489,18 +499,22 @@ export function PublicHeader() {
 
       {/* Mobile nav */}
       {mobileOpen && (
-        <nav className="border-t border-gray-200 bg-white px-4 py-3 lg:hidden dark:border-gray-800 dark:bg-gray-900">
+        <nav id="mobile-nav" ref={mobileNav} className="absolute inset-x-0 top-full max-h-[calc(100dvh-65px)] overflow-y-auto overscroll-contain border-t border-gray-200 bg-white px-4 py-3 shadow-lg dark:border-gray-800 dark:bg-gray-900">
           <div className="flex flex-col gap-1">
-            {navLinks.map((link) => (
+            <div className="theme-menu"><ThemeToggleButton />Giao diện sáng / tối</div>
+            {menu.map((link) => (
               <NavLink
-                key={link.to}
+                key={link.label}
                 to={link.to}
                 end={link.to === "/"}
-                onClick={() => setMobileOpen(false)}
+                onClick={() => {
+                  setMobileOpen(false);
+                  if (link.to.endsWith("#brands")) document.getElementById("brands")?.scrollIntoView();
+                }}
                 className={({ isActive }) =>
                   cn(
                     "rounded-lg px-3 py-2 text-theme-sm font-medium",
-                    isActive
+                    isActive && (!preview || (link.label === "Khuyến mãi" ? promoPage : link.label === "Thương hiệu" ? location.hash === "#brands" : !promoPage && location.hash !== "#brands"))
                       ? "bg-brand-50 text-brand-500 dark:bg-brand-500/[0.12] dark:text-brand-400"
                       : "text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/5",
                   )
@@ -509,6 +523,7 @@ export function PublicHeader() {
                 {link.label}
               </NavLink>
             ))}
+            <a className="px-3 py-2 text-sm font-semibold text-brand-500" href="/showroom/index.html">Showroom 3D ↗</a>
             {isAdmin && (
               <Link
                 to="/admin"
@@ -535,6 +550,7 @@ export function PublicHeader() {
         </nav>
       )}
     </header>
+    </>
   );
 }
 
