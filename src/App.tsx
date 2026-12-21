@@ -1,21 +1,25 @@
 import { lazy, Suspense } from "react";
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useSearchParams } from "react-router-dom";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { AuthProvider } from "@/context/AuthContext";
-import { ToastProvider } from "@/context/ToastContext";
+import { PopupProvider } from "@/context/PopupContext";
 import { ConfirmProvider } from "@/components/ui/ConfirmModal";
 import { PublicLayout } from "@/layout/PublicLayout";
 import { AdminLayout } from "@/layout/AdminLayout";
 import { AccountLayout, ProfileTab } from "@/pages/public/account/AccountPage";
-import { RequireAdmin } from "@/router/guards";
+import { RequireAdmin, RequirePermission, ForbiddenPanel } from "@/router/guards";
+import { useAuth } from "@/context/AuthContext";
+import { PERMS as P } from "@/auth/permissions";
+import { firstAllowedAdminPath } from "@/layout/AdminSidebar";
 
+const CatalogPage = lazy(() => import("@/pages/public/market/CatalogPage"));
 const HomePage            = lazy(() => import("@/pages/public/Home"));
+const AboutPage           = lazy(() => import("@/pages/public/AboutPage"));
 const LoginPage           = lazy(() => import("@/pages/auth/Login"));
 const RegisterPage        = lazy(() => import("@/pages/auth/Register"));
 const VerifyEmailPage     = lazy(() => import("@/pages/auth/VerifyEmail"));
 const NotFoundPage        = lazy(() => import("@/pages/NotFound"));
 const AdminDashboardPage  = lazy(() => import("@/pages/admin/Dashboard"));
-const AdminPlaceholder    = lazy(() => import("@/pages/admin/Placeholder"));
 const AdminProductsList   = lazy(() => import("@/pages/admin/products/ProductsList"));
 const AdminProductForm    = lazy(() => import("@/pages/admin/products/ProductForm"));
 const AdminProductGifts   = lazy(() => import("@/pages/admin/products/ProductGiftsManager"));
@@ -30,6 +34,7 @@ const AdminWalletCodes    = lazy(() => import("@/pages/admin/wallet/WalletCodesP
 const AdminLoyaltyTiers   = lazy(() => import("@/pages/admin/loyalty/LoyaltyTiersPage"));
 const AdminShowroomsPage  = lazy(() => import("@/pages/admin/showrooms/ShowroomsPage"));
 const AdminBrandsPage     = lazy(() => import("@/pages/admin/brands/BrandsPage"));
+const AdminNotifications  = lazy(() => import("@/pages/admin/notifications/NotificationsPage"));
 const AdminGiftsPage      = lazy(() => import("@/pages/admin/gifts/GiftsPage"));
 const ProductsPage        = lazy(() => import("@/pages/public/ProductsPage"));
 const ProductDetailPage   = lazy(() => import("@/pages/public/ProductDetailPage"));
@@ -38,6 +43,33 @@ const CartPage            = lazy(() => import("@/pages/public/CartPage"));
 const SalePage            = lazy(() => import("@/pages/public/SalePage"));
 const ContactPage         = lazy(() => import("@/pages/public/ContactPage"));
 const WarrantyPage        = lazy(() => import("@/pages/public/WarrantyPage"));
+const BlogListPage        = lazy(() => import("@/pages/public/blog/BlogListPage"));
+const BlogPostPage        = lazy(() => import("@/pages/public/blog/BlogPostPage"));
+const AdminCategoriesPage = lazy(() => import("@/pages/admin/categories/CategoriesPage"));
+const AdminInventoryPage  = lazy(() => import("@/pages/admin/inventory/InventoryPage"));
+const AdminStocktakesPage = lazy(() => import("@/pages/admin/inventory/StocktakesPage"));
+const AdminStocktakeDetail = lazy(() => import("@/pages/admin/inventory/StocktakeDetailPage"));
+const AdminSuppliersPage  = lazy(() => import("@/pages/admin/purchasing/SuppliersPage"));
+const AdminPurchaseOrders = lazy(() => import("@/pages/admin/purchasing/PurchaseOrdersPage"));
+const AdminPurchaseOrderForm = lazy(() => import("@/pages/admin/purchasing/PurchaseOrderFormPage"));
+const AdminPurchaseOrderDetail = lazy(() => import("@/pages/admin/purchasing/PurchaseOrderDetailPage"));
+const AdminPostsPage      = lazy(() => import("@/pages/admin/blog/PostsPage"));
+const AdminPostEditor     = lazy(() => import("@/pages/admin/blog/PostEditorPage"));
+const AdminRolesPage      = lazy(() => import("@/pages/admin/roles/RolesPermissionsPage"));
+const AdminAuditLogsPage  = lazy(() => import("@/pages/admin/audit/AuditLogsPage"));
+
+/** /admin: Dashboard nếu được xem, ngược lại chuyển tới trang đầu tiên được phép. */
+function AdminHome() {
+  const { hasPermission } = useAuth();
+  if (hasPermission(P.DashboardView)) return <AdminDashboardPage />;
+  const first = firstAllowedAdminPath(hasPermission);
+  return first && first !== "/admin" ? <Navigate to={first} replace /> : <ForbiddenPanel />;
+}
+
+/** Bọc trang quản trị bằng kiểm tra quyền (ít nhất một quyền trong danh sách). */
+const guard = (perms: readonly string[], el: React.ReactNode) => (
+  <RequirePermission any={perms}>{el}</RequirePermission>
+);
 
 function Loading() {
   return (
@@ -47,10 +79,16 @@ function Loading() {
   );
 }
 
+function ProductListing() {
+  const [params] = useSearchParams();
+  const group = params.get("group");
+  return group && group !== "laptop" ? <CatalogPage /> : <ProductsPage />;
+}
+
 export default function App() {
   return (
     <ThemeProvider>
-      <ToastProvider>
+      <PopupProvider>
       <ConfirmProvider>
       <AuthProvider>
         <Suspense fallback={<Loading />}>
@@ -58,12 +96,16 @@ export default function App() {
             {/* Public storefront */}
             <Route element={<PublicLayout />}>
               <Route index element={<HomePage />} />
-              <Route path="products" element={<ProductsPage />} />
+              <Route path="about" element={<AboutPage />} />
+              <Route path="gear/:group?" element={<CatalogPage />} />
+              <Route path="products" element={<ProductListing />} />
               <Route path="products/:slug" element={<ProductDetailPage />} />
               <Route path="brands" element={<BrandsPage />} />
               <Route path="sale"     element={<SalePage />} />
               <Route path="contact"  element={<ContactPage />} />
               <Route path="warranty" element={<WarrantyPage />} />
+              <Route path="blog" element={<BlogListPage />} />
+              <Route path="blog/:slug" element={<BlogPostPage />} />
               <Route path="cart" element={<CartPage />} />
 
               {/* Account — nested tabs */}
@@ -90,22 +132,34 @@ export default function App() {
                 </RequireAdmin>
               }
             >
-              <Route index        element={<AdminDashboardPage />} />
-              <Route path="products"     element={<AdminProductsList />} />
-              <Route path="products/new" element={<AdminProductForm />} />
-              <Route path="products/:id" element={<AdminProductForm />} />
-              <Route path="products/:id/gifts" element={<AdminProductGifts />} />
-              <Route path="categories"   element={<AdminPlaceholder title="Quản lý danh mục" />} />
-              <Route path="brands"       element={<AdminBrandsPage />} />
-              <Route path="inventory"    element={<AdminPlaceholder title="Quản lý tồn kho" />} />
-              <Route path="orders"       element={<AdminOrdersPage />} />
-              <Route path="users"        element={<AdminUsersPage />} />
-              <Route path="wallet-codes" element={<AdminWalletCodes />} />
-              <Route path="loyalty"      element={<AdminLoyaltyTiers />} />
-              <Route path="roles"        element={<AdminPlaceholder title="Phân quyền" />} />
-              <Route path="gifts"        element={<AdminGiftsPage />} />
-              <Route path="banners"      element={<AdminBannersPage />} />
-              <Route path="showrooms"    element={<AdminShowroomsPage />} />
+              <Route index        element={<AdminHome />} />
+              <Route path="products"     element={guard([P.ProductsView, P.ProductsManage], <AdminProductsList />)} />
+              <Route path="products/new" element={guard([P.ProductsManage], <AdminProductForm />)} />
+              <Route path="products/:id" element={guard([P.ProductsView, P.ProductsManage], <AdminProductForm />)} />
+              <Route path="products/:id/gifts" element={guard([P.ProductsManage, P.GiftsManage], <AdminProductGifts />)} />
+              <Route path="categories"   element={guard([P.CategoriesManage], <AdminCategoriesPage />)} />
+              <Route path="brands"       element={guard([P.BrandsManage], <AdminBrandsPage />)} />
+              <Route path="inventory"    element={guard([P.InventoryView], <AdminInventoryPage />)} />
+              <Route path="stocktakes"   element={guard([P.InventoryStocktake, P.InventoryAdjust, P.InventoryView], <AdminStocktakesPage />)} />
+              <Route path="stocktakes/:id" element={guard([P.InventoryStocktake, P.InventoryAdjust, P.InventoryView], <AdminStocktakeDetail />)} />
+              <Route path="suppliers"    element={guard([P.SuppliersManage, P.PurchasingManage, P.PurchasingView], <AdminSuppliersPage />)} />
+              <Route path="purchase-orders" element={guard([P.PurchasingView, P.PurchasingManage, P.PurchasingReceive], <AdminPurchaseOrders />)} />
+              <Route path="purchase-orders/new" element={guard([P.PurchasingManage], <AdminPurchaseOrderForm />)} />
+              <Route path="purchase-orders/:id/edit" element={guard([P.PurchasingManage], <AdminPurchaseOrderForm />)} />
+              <Route path="purchase-orders/:id" element={guard([P.PurchasingView, P.PurchasingManage, P.PurchasingReceive], <AdminPurchaseOrderDetail />)} />
+              <Route path="orders"       element={guard([P.OrdersView, P.OrdersManage, P.OrdersFulfill], <AdminOrdersPage />)} />
+              <Route path="users"        element={guard([P.CustomersView, P.UsersManage], <AdminUsersPage />)} />
+              <Route path="notifications" element={guard([P.NotificationsSend], <AdminNotifications />)} />
+              <Route path="wallet-codes" element={guard([P.WalletManage], <AdminWalletCodes />)} />
+              <Route path="loyalty"      element={guard([P.LoyaltyManage], <AdminLoyaltyTiers />)} />
+              <Route path="roles"        element={guard([P.RolesView, P.RolesManage], <AdminRolesPage />)} />
+              <Route path="audit-logs"   element={guard([P.AuditView], <AdminAuditLogsPage />)} />
+              <Route path="gifts"        element={guard([P.GiftsManage], <AdminGiftsPage />)} />
+              <Route path="banners"      element={guard([P.BannersManage], <AdminBannersPage />)} />
+              <Route path="showrooms"    element={guard([P.ShowroomsManage], <AdminShowroomsPage />)} />
+              <Route path="posts"        element={guard([P.PostsManage, P.PostsPublish], <AdminPostsPage />)} />
+              <Route path="posts/new"    element={guard([P.PostsManage, P.PostsPublish], <AdminPostEditor />)} />
+              <Route path="posts/:id"    element={guard([P.PostsManage, P.PostsPublish], <AdminPostEditor />)} />
             </Route>
 
             <Route path="*" element={<NotFoundPage />} />
@@ -113,7 +167,7 @@ export default function App() {
         </Suspense>
       </AuthProvider>
       </ConfirmProvider>
-      </ToastProvider>
+      </PopupProvider>
     </ThemeProvider>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { BannerDto } from "@/api/banner.api";
 import { BannerRenderer, parseBannerConfig } from "@/components/ui/BannerBuilder";
@@ -6,22 +6,24 @@ import { getImageUrl } from "@/utils/image";
 import { cn } from "@/utils/cn";
 
 interface CarouselProps {
-  banners: BannerDto[];
+  banners: (BannerDto | { id: string; content: ReactNode })[];
   autoPlayMs?: number;
 }
 
 export function HeroCarousel({ banners, autoPlayMs = 5000 }: CarouselProps) {
   const total = banners.length;
+  const custom = banners.some(banner => "content" in banner);
   const [cur, setCur]         = useState(0);
   const [animKey, setAnimKey] = useState(0);
   const [paused, setPaused]   = useState(false);
+  const [focused, setFocused] = useState(false);
   const [progress, setProgress] = useState(0);
 
   // Stable refs — no stale closure in interval
   const curRef    = useRef(0);
   const pausedRef = useRef(false);
   curRef.current    = cur;
-  pausedRef.current = paused;
+  pausedRef.current = paused || focused;
 
   // ── Slide to index ─────────────────────────────────────────────────────────
   const slideTo = (idx: number) => {
@@ -37,7 +39,7 @@ export function HeroCarousel({ banners, autoPlayMs = 5000 }: CarouselProps) {
 
   // ── Auto-play — single stable interval, never recreated ──────────────────
   useEffect(() => {
-    if (total <= 1) return;
+    if (total <= 1 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const TICK = 50;
     const step = 100 / (autoPlayMs / TICK);
     let p = 0;
@@ -45,7 +47,7 @@ export function HeroCarousel({ banners, autoPlayMs = 5000 }: CarouselProps) {
     const id = setInterval(() => {
       if (pausedRef.current) { p = 0; setProgress(0); return; }
       p = Math.min(p + step, 100);
-      setProgress(p);
+      if (!custom) setProgress(p);
       if (p >= 100) {
         p = 0;
         setProgress(0);
@@ -58,22 +60,25 @@ export function HeroCarousel({ banners, autoPlayMs = 5000 }: CarouselProps) {
 
     return () => clearInterval(id);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [total, autoPlayMs]);
+  }, [total, autoPlayMs, custom]);
 
   if (total === 0) return null;
 
   // Guard: if cur is out of range after banner deleted
   const safeCur = cur >= total ? total - 1 : cur;
   if (safeCur !== cur) { setCur(safeCur); }
-  const b = banners[safeCur];
-  const cfg = parseBannerConfig(b.styleConfig);
 
   return (
     <section
-      className="group relative mx-auto w-full max-w-screen-2xl select-none overflow-hidden rounded-2xl shadow-sm ring-1 ring-black/5 dark:ring-white/10"
+      className={cn(
+        "group relative mx-auto w-full max-w-screen-2xl select-none overflow-hidden rounded-2xl shadow-sm ring-1 ring-black/5 dark:ring-white/10",
+        custom && "h-[clamp(420px,105vw,510px)] bg-gray-950 sm:h-[clamp(248px,31vw,450px)]",
+      )}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
-      style={{
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={custom ? undefined : {
         // Banner tỉ lệ 21:9 (cinematic) — co giãn theo width nhưng giới hạn max-height
         // Trên 1920px: width≈1536px → height≈658px nhưng cap ở 420px để không loé pixel.
         aspectRatio: "21 / 9",
@@ -82,11 +87,12 @@ export function HeroCarousel({ banners, autoPlayMs = 5000 }: CarouselProps) {
     >
       {/* ── Slides — CSS fade transition ──────────────────────────────────── */}
       {banners.map((banner, i) => {
-        const bannerCfg = parseBannerConfig(banner.styleConfig);
+        const bannerCfg = "content" in banner ? null : parseBannerConfig(banner.styleConfig);
         const isActive  = i === safeCur;
         return (
           <div
             key={banner.id}
+            inert={!isActive}
             className="absolute inset-0"
             style={{
               opacity:    isActive ? 1 : 0,
@@ -95,7 +101,7 @@ export function HeroCarousel({ banners, autoPlayMs = 5000 }: CarouselProps) {
               pointerEvents: isActive ? "auto" : "none",
             }}
           >
-            {bannerCfg ? (
+            {"content" in banner ? banner.content : bannerCfg ? (
               /* ── Styled banner (BannerBuilder config) ── */
               <BannerRenderer
                 cfg={bannerCfg}
@@ -172,7 +178,7 @@ export function HeroCarousel({ banners, autoPlayMs = 5000 }: CarouselProps) {
       })}
 
       {/* ── Paused badge ──────────────────────────────────────────────────── */}
-      <div className={cn(
+      {!custom && <div className={cn(
         "absolute right-4 top-4 z-30 flex items-center gap-1.5 rounded-full px-3 py-1",
         "bg-black/40 text-[11px] font-medium text-white backdrop-blur-sm",
         "pointer-events-none transition-all duration-300",
@@ -181,10 +187,32 @@ export function HeroCarousel({ banners, autoPlayMs = 5000 }: CarouselProps) {
         <span className="h-2 w-1 rounded-sm bg-white" />
         <span className="h-2 w-1 rounded-sm bg-white" />
         Đã dừng
-      </div>
+      </div>}
 
       {/* ── Arrows ────────────────────────────────────────────────────────── */}
-      {total > 1 && (
+      {total > 1 && custom && (
+        <div className="absolute inset-x-[6%] bottom-3 z-20 flex items-center justify-between sm:bottom-[5%]">
+          <div className="flex min-w-0">
+            {banners.map((slide, i) => (
+              <button key={slide.id} type="button" aria-label={`Slide ${i + 1}`} aria-current={safeCur === i}
+                onClick={() => slideTo(i)} className="grid h-9 w-9 min-w-0 cursor-pointer place-items-center">
+                <span className={cn("h-1 w-7 max-w-[78%] rounded-full transition-colors", safeCur === i ? "bg-white" : "bg-white/35")} />
+              </button>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            {[goPrev, goNext].map((move, i) => (
+              <button key={i} type="button" onClick={move} aria-label={i ? "Slide tiếp" : "Slide trước"}
+                className="grid size-9 cursor-pointer place-items-center rounded-full border border-white/40 bg-black/25 text-white hover:bg-brand-500">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                  <path d={i ? "m9 6 6 6-6 6" : "m15 6-6 6 6 6"} />
+                </svg>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {total > 1 && !custom && (
         <>
           <button type="button" onClick={goPrev} aria-label="Slide trước"
             className={cn(

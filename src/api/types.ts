@@ -91,6 +91,32 @@ export interface CreateBrandRequest {
 
 export type UpdateBrandRequest = Partial<CreateBrandRequest> & { id: number };
 
+// ---------- Notification ----------
+export interface Notification {
+  id: number;
+  title: string;
+  body?: string | null;
+  type: string;
+  url?: string | null;
+  isRead: boolean;
+  readAt?: string | null;
+  createdAt: string;
+}
+
+export interface NotificationList {
+  items: Notification[];
+  total: number;
+  unread: number;
+}
+
+export interface SendNotificationRequest {
+  userId?: number | null; // null/undefined => gửi tất cả
+  title: string;
+  body?: string | null;
+  type?: string | null;
+  url?: string | null;
+}
+
 // Backend binds BrandQueryParams (Name / IsActive / SortBy / IsAscending) — case-insensitive.
 export interface BrandQuery {
   pageNumber?: number;
@@ -132,7 +158,32 @@ export type UpdateCategoryRequest = Partial<CreateCategoryRequest> & {
 };
 
 // ---------- Product ----------
-export interface Product {
+export interface CatalogVariant {
+  id: number;
+  sku: string;
+  name?: string | null;
+  listPrice: number;
+  finalPrice: number;
+  discountPercent: number;
+  isAvailable: boolean;
+  imageUrl?: string | null;
+  options: { attributeCode: string; attributeName: string; value: string; valueId: number }[];
+}
+
+interface CatalogFields {
+  groupCode?: string | null;
+  imageUrl?: string | null;
+  mainImageUrl?: string | null;
+  listPrice?: number;
+  finalPrice?: number;
+  discountPercent?: number;
+  isAvailable?: boolean;
+  hasVariants?: boolean;
+  defaultVariantId?: number | null;
+  variants?: CatalogVariant[] | null;
+}
+
+export interface Product extends CatalogFields {
   id: number;
   name: string;
   slug: string;
@@ -324,7 +375,7 @@ export interface Order {
 }
 
 export interface CreateOrderRequest {
-  items: { productId: number; quantity: number }[];
+  items: { productId: number; variantId?: number | null; quantity: number }[];
   createFromCart?: boolean;      // true = lấy từ giỏ hàng thay vì items[]
   shippingAddressId?: number;
   paymentMethod?: string;
@@ -343,6 +394,15 @@ export interface UpdateOrderStatusRequest {
 
 // ---------- Shopping Cart ----------
 export interface CartItem {
+  variantId?: number | null;
+  variantName?: string | null;
+  sku?: string | null;
+  groupCode?: string | null;
+  listPrice?: number;
+  discountPercent?: number;
+  isAvailable?: boolean;
+  availableQuantity?: number;
+  unavailableReason?: string | null;
   id: number;
   shoppingCartId?: number;
   productId: number;
@@ -454,6 +514,8 @@ export interface Role {
 export interface UserAddress {
   id: number;
   userId: number;
+  // Backend trả về `fullName`; `recipientName` giữ lại cho tương thích cũ.
+  fullName?: string | null;
   recipientName: string;
   phone: string;
   addressLine: string;
@@ -495,7 +557,8 @@ export interface ChunkUploadResponse {
 }
 
 // ---------- Product Detail (page) ----------
-export interface ProductDetail {
+export interface ProductDetail extends CatalogFields {
+  specs?: { name: string; display: string; section?: string }[];
   id: number;
   name: string;
   slug: string;

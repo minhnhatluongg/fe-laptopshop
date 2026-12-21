@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#150b04">
+<title>Showroom 3D · LaptopShop</title>
+<link rel="icon" href="{{mark}}">
+<style>
+{{fonts}}
+{{css}}
+</style>
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+ <symbol id="chev" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+ <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v18m-7-7 7 7 7-7"/></symbol>
+</svg>
+<header>
+  <a class="brand" aria-label="LaptopShop" href="/"><img alt="" src="{{mark}}"><b>Laptop<br><span>Shop</span></b></a>
+  <nav>
+    <a href="/">Trang chủ</a>
+    <details><summary>Showroom <svg><use href="#chev"/></svg></summary>
+      <div class="glass menu" id="stops"></div>
+    </details>
+    <details><summary>Thương hiệu <svg><use href="#chev"/></svg></summary><div class="glass menu brands">{{brands}}</div></details>
+    <a href="/sale">Khuyến mãi</a><a href="/about">Giới thiệu</a><a href="/contact">Liên hệ</a>
+  </nav>
+  <div class="right">
+    <a href="/auth/login">Đăng nhập</a>
+    <a href="/products" aria-label="Tìm laptop" class="search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5.5 5.5"/></svg></a>
+    <a class="pill" href="/products">Xem sản phẩm</a>
+  </div>
+</header>
+<main>
+  <canvas id="room" aria-hidden="true"></canvas>
+  <div class="shade"></div>
+  <div id="entrance">
+    <button id="enterLeft"></button>
+    <button id="enterRight"></button>
+  </div>
+  <section id="intro"><h1>Chạm<br>tương lai<span>.</span></h1></section>
+  <section id="reception" hidden>
+    <h2>Ghé LaptopShop</h2>
+    <a href="/contact" class="pill">Liên hệ tư vấn</a>
+    <button class="pill outline" id="restart">Về lối vào</button>
+    <small class="credits">Mô hình người 3D của <a href="https://vinish.dev/free-3d-models/people" target="_blank" rel="noopener">vinish.dev</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · Đã chỉnh sửa</small>
+  </section>
+  <div id="desk" hidden>
+    <div class="tools">
+      <button id="left" class="glass" aria-pressed="false"></button>
+      <button id="front" class="glass">↑ Lối giữa</button>
+      <button id="right" class="glass" aria-pressed="false"></button>
+    </div>
+    <div class="shelf glass">
+      <div class="legend"><span id="caption"></span><small id="hint">Chọn máy để xem chi tiết</small></div>
+      <div id="items"></div>
+    </div>
+  </div>
+  <div id="walk">
+    <button id="prev" aria-label="Lùi một đoạn">↑</button>
+    <button id="next"><span>Cuộn để khám phá</span> <svg><use href="#down"/></svg></button>
+  </div>
+  <nav id="rail" aria-label="Điểm dừng"></nav>
+  <div id="loading" role="status">Đang mở showroom 3D…</div>
+  <div id="progress"></div>
+</main>
+<div id="track"></div>
+<dialog id="turntable" aria-labelledby="model-title">
+  <form method="dialog"><strong id="model-title"></strong><button aria-label="Đóng">×</button></form>
+  <div id="mount"></div>
+  <small id="note">Mô hình 3D minh họa</small>
+  <a id="detail" class="pill">Xem sản phẩm</a>
+</dialog>
+<script>{{main}}</script>
+<!--
+{{credits}}
+-->
+</body></html>

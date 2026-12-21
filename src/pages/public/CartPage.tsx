@@ -7,11 +7,13 @@ import { userAddressApi } from "@/api/userAddress.api";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import type { Product, ShoppingCart, UserAddress } from "@/api/types";
-import { computeDiscountPrice, formatVND } from "@/utils/format";
+import { formatVND } from "@/utils/format";
 import { getImageUrl, IMAGE_PLACEHOLDER } from "@/utils/image";
 import { guestCart, type GuestCartItem } from "@/utils/guestCart";
-import { getApiErrorMessage } from "@/utils/apiError";
+import { commerceError, useCheckout } from "./useCheckout";
+import { emitCartUpdated } from "@/utils/cartEvents";
 import { ErrorModal } from "@/components/ui/ErrorModal";
+import { EmptyBag, SectionTitle } from "@/components/common/StoreSections";
 import { cn } from "@/utils/cn";
 
 // inline coupon api (avoid missing file issue)
@@ -53,7 +55,7 @@ export default function CartPage() {
   const [couponCode, setCouponCode]   = useState("");
   const [couponResult, setCouponResult] = useState<ApplyCouponResult | null>(null);
   const [couponLoading, setCouponLoading] = useState(false);
-  const [placing, setPlacing]         = useState(false);
+  const { placing, submit } = useCheckout();
   const [step, setStep]               = useState<"cart" | "checkout">("cart");
   const [orderError, setOrderError]   = useState<string | null>(null);
 
@@ -86,8 +88,12 @@ export default function CartPage() {
       }
       const updated = await cartApi.get();
       setCart(updated);
+      setCouponResult(null);
+      emitCartUpdated(0);
     } catch (e) {
-      toast.error("Cập nhật giỏ hàng thất bại", e instanceof Error ? e.message : undefined);
+      const failure = commerceError(e);
+      toast.error("Cập nhật giỏ hàng thất bại", failure.message);
+      if (failure.refresh) await load();
     }
   };
 
@@ -100,16 +106,16 @@ export default function CartPage() {
       setCouponResult(res);
       toast.success("Áp dụng mã thành công!", `Giảm ${formatVND(res.discountAmount)}`);
     } catch (e) {
-      toast.error("Mã không hợp lệ", e instanceof Error ? e.message : undefined);
+      toast.error("Mã không hợp lệ", commerceError(e).message);
       setCouponResult(null);
     } finally { setCouponLoading(false); }
   };
 
+  const blocked = cart?.items.some(item => item.isAvailable === false) ?? false;
   const placeOrder = async () => {
-    if (!cart?.items.length) return;
-    setPlacing(true);
+    if (!cart?.items.length || blocked) return;
     try {
-      const order = await orderApi.create({
+      const order = await submit(orderApi.create, {
         items: [],
         createFromCart: true,
         shippingAddressId: selectedAddress ?? undefined,
@@ -117,14 +123,20 @@ export default function CartPage() {
         shippingMethod,
         discountCode: couponResult?.code ?? undefined,
         notes: notes.trim() || undefined,
-      } as Parameters<typeof orderApi.create>[0]);
-
-      toast.success("Đặt hàng thành công!", `Mã đơn: ${(order as any).orderNumber}`);
+      }, [user?.id, cart.items.map(i => [i.productId, i.variantId, i.quantity])]);
+      if (!order) return;
+      emitCartUpdated(0);
+      toast.success("Đặt hàng thành công!", `Mã đơn: ${order.orderNumber ?? order.id}`);
       navigate(`/account/orders`, { replace: true });
     } catch (e) {
-      // Hiện thông điệp thật từ server qua pop-up (vd: "Số dư ví không đủ ...")
-      setOrderError(getApiErrorMessage(e, "Không thể đặt hàng. Vui lòng thử lại."));
-    } finally { setPlacing(false); }
+      const failure = commerceError(e);
+      setOrderError(failure.message);
+      if (failure.code === "InvalidCoupon" || failure.refresh) {
+        setCouponResult(null);
+        setStep("cart");
+      }
+      if (failure.refresh) await load();
+    }
   };
 
   // ── Derived totals ─────────────────────────────────────────────────────────
@@ -149,9 +161,9 @@ export default function CartPage() {
         title="Đặt hàng không thành công"
         message={orderError}
       />
-      <h1 className="mb-6 font-outfit text-2xl font-bold text-gray-900 dark:text-white">
-        {step === "cart" ? "Giỏ hàng" : "Thanh toán"}
-      </h1>
+      {(loading || !!cart?.items.length) && <SectionTitle
+        label={step === "cart" ? "01 / Kiểm tra sản phẩm" : "02 / Xác nhận đơn hàng"}
+        title={step === "cart" ? "Giỏ hàng" : "Thanh toán"} />}
 
       {loading ? (
         <div className="grid gap-6 lg:grid-cols-3">
@@ -163,14 +175,7 @@ export default function CartPage() {
           <div className="h-64 animate-pulse rounded-2xl bg-gray-100 dark:bg-gray-800" />
         </div>
       ) : !cart?.items.length ? (
-        <div className="py-20 text-center">
-          <div className="text-6xl mb-4">🛒</div>
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Giỏ hàng trống</h2>
-          <p className="mt-2 text-theme-sm text-gray-500">Hãy chọn thêm sản phẩm để bắt đầu mua sắm!</p>
-          <Link to="/products" className="mt-6 inline-flex h-11 items-center rounded-xl bg-brand-500 px-6 text-theme-sm font-semibold text-white hover:bg-brand-600">
-            Khám phá sản phẩm
-          </Link>
-        </div>
+        <EmptyBag />
       ) : (
         <div className="grid gap-6 lg:grid-cols-3">
           {/* ── Left: items + checkout form ── */}
@@ -194,6 +199,10 @@ export default function CartPage() {
                         <p className="line-clamp-2 text-theme-sm font-semibold text-gray-900 dark:text-white">
                           {item.productName || `Sản phẩm #${item.productId}`}
                         </p>
+                        {item.variantName && <p className="text-sm">{item.variantName}</p>}
+                        {item.isAvailable === false && <p className="text-sm text-error-500">
+                          {item.unavailableReason || "Sản phẩm hiện không thể mua."}
+                        </p>}
                         <div className="mt-2 flex items-center gap-3">
                           <div className="flex items-center rounded-lg border border-gray-200 dark:border-gray-700">
                             <button type="button" onClick={() => void updateQty(item.id, item.quantity - 1)}
@@ -246,7 +255,7 @@ export default function CartPage() {
                             className="mt-0.5 accent-brand-500" />
                           <div>
                             <p className="text-theme-sm font-semibold text-gray-800 dark:text-white">
-                              {addr.recipientName} · {addr.phone}
+                              {addr.fullName ?? addr.recipientName} · {addr.phone}
                             </p>
                             <p className="text-theme-xs text-gray-500">
                               {[addr.addressLine, addr.ward, addr.district, addr.city].filter(Boolean).join(", ")}
@@ -376,13 +385,13 @@ export default function CartPage() {
               {/* CTA */}
               <div className="mt-4 space-y-2">
                 {step === "cart" ? (
-                  <button type="button" onClick={() => setStep("checkout")}
+                  <button type="button" disabled={blocked} onClick={() => setStep("checkout")}
                     className="btn-press flex h-12 w-full items-center justify-center rounded-xl bg-brand-500 text-base font-semibold text-white shadow-sm transition-all hover:bg-brand-600 hover:shadow-brand-500/30 hover:shadow-md active:bg-brand-700 active:shadow-none select-none">
                     Tiến hành thanh toán →
                   </button>
                 ) : (
                   <>
-                    <button type="button" onClick={() => void placeOrder()} disabled={placing}
+                    <button type="button" onClick={() => void placeOrder()} disabled={placing || blocked}
                       className="btn-press flex h-12 w-full items-center justify-center rounded-xl bg-brand-500 text-base font-semibold text-white shadow-sm transition-all hover:bg-brand-600 hover:shadow-brand-500/30 hover:shadow-md active:bg-brand-700 active:shadow-none disabled:opacity-60 disabled:shadow-none select-none">
                       {placing ? "Đang đặt hàng..." : "Xác nhận đặt hàng"}
                     </button>
@@ -414,7 +423,7 @@ export default function CartPage() {
                       <p className="truncate text-theme-xs font-medium text-gray-700 dark:text-gray-300">
                         {item.productName || `#${item.productId}`}
                       </p>
-                      <p className="text-theme-xs text-gray-400">×{item.quantity}</p>
+                      <p className="text-theme-xs text-gray-400">{item.variantName} ×{item.quantity}</p>
                     </div>
                     <span className="text-theme-xs font-semibold text-gray-700 dark:text-gray-300">
                       {formatVND(item.totalPrice ?? item.unitPrice * item.quantity)}
@@ -439,7 +448,7 @@ export default function CartPage() {
  *  GuestCartView — giỏ hàng cho khách CHƯA đăng nhập.
  *
  *  Nghiệp vụ:
- *  - Đọc list { productId, quantity } từ localStorage['guest_cart'].
+ *  - Đọc list { productId, variantId?, quantity } từ localStorage['guest_cart'].
  *  - Gọi /products/batch để lấy info (name/price/image/discount/inStock).
  *  - Cho phép update qty / remove ngay trên localStorage (không gọi API).
  *  - Khách điền form Họ tên / SĐT / Email / Địa chỉ → POST /orders/guest.
@@ -463,42 +472,59 @@ function GuestCartView() {
     shippingMethod: "standard",
     notes: "",
   });
-  const [placing, setPlacing] = useState(false);
+  const { placing, submit } = useCheckout();
   const [placedOrder, setPlacedOrder] = useState<{ orderNumber: string } | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
 
-  // Hydrate product info từ /products/batch
+  const [refresh, setRefresh] = useState(0);
+  const [loadError, setLoadError] = useState(false);
   useEffect(() => {
-    const ids = items.map((i) => i.productId);
-    if (ids.length === 0) { setLoading(false); return; }
+    let active = true;
+    const ids = [...new Set(items.map(i => i.productId))];
+    if (!ids.length) { setLoading(false); return; }
     setLoading(true);
-    productApi.getBatch(ids)
-      .then((list) => {
-        const map: Record<number, Product> = {};
-        for (const p of list) map[p.id] = p;
-        setProducts(map);
-      })
-      .catch(() => { /* silent */ })
-      .finally(() => setLoading(false));
-  }, [items.length]); // chỉ refresh khi số item thay đổi
-
-  const updateQty = (productId: number, qty: number) => {
-    if (qty <= 0) {
-      guestCart.remove(productId);
-    } else {
-      guestCart.setQuantity(productId, qty);
+    setLoadError(false);
+    const batches = [];
+    for (let start = 0; start < ids.length; start += 100) {
+      batches.push(productApi.getBatch(ids.slice(start, start + 100)));
     }
+    Promise.all(batches).then(results => {
+      if (!active) return;
+      const map: Record<number, Product> = {};
+      for (const p of results.flat()) map[p.id] = p;
+      setProducts(map);
+      const visible = items.filter(i => map[i.productId]);
+      if (visible.length !== items.length) {
+        guestCart.set(visible);
+        setItems(visible);
+      }
+    }).catch(() => { if (active) setLoadError(true); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [items, refresh]);
+
+  const updateQty = (item: GuestCartItem, qty: number) => {
+    guestCart.setQuantity(item.productId, qty, item.variantId);
     setItems(guestCart.get());
   };
 
-  const computeUnitPrice = (p?: Product) => {
-    if (!p) return 0;
-    return p.discount && p.discount > 0
-      ? computeDiscountPrice(p.price, p.discount)
-      : p.price;
-  };
-
-  const subTotal = items.reduce((s, i) => s + computeUnitPrice(products[i.productId]) * i.quantity, 0);
+  const lines = items.map(item => {
+    const product = products[item.productId];
+    const variantId = item.variantId ?? product?.defaultVariantId ?? null;
+    const variant = product?.variants?.find(v => v.id === variantId);
+    const unitPrice = variant?.finalPrice ?? product?.finalPrice;
+    const listPrice = variant?.listPrice ?? product?.listPrice;
+    const missingVariant = (product?.hasVariants || variantId != null) && !variant;
+    const available = !missingVariant && (variant?.isAvailable ?? product?.isAvailable);
+    const reason = missingVariant ? "Vui lòng chọn lại phiên bản." :
+      !available || unitPrice == null ? "Sản phẩm hiện không thể mua." :
+      (product?.variants?.length ?? 0) <= 1 && product?.inStock != null && item.quantity > product.inStock
+        ? "Chỉ còn " + product.inStock + " sản phẩm." : "";
+    const image = variant?.imageUrl || product?.imageUrl || product?.mainImageUrl;
+    return { item, product, variantId, variant, unitPrice, listPrice, image, reason };
+  });
+  const blocked = loading || loadError || !lines.length || lines.some(line => !!line.reason);
+  const subTotal = lines.reduce((sum, line) => sum + (line.unitPrice ?? 0) * line.item.quantity, 0);
   const shipping = form.shippingMethod === "express" ? 50_000
     : form.shippingMethod === "free" ? 0
     : subTotal >= 10_000_000 ? 0 : 30_000;
@@ -509,10 +535,9 @@ function GuestCartView() {
       toast.warning("Vui lòng điền đủ Họ tên, SĐT và Địa chỉ");
       return;
     }
-    if (items.length === 0) return;
-    setPlacing(true);
+    if (blocked) return;
     try {
-      const res = await orderApi.createGuest({
+      const res = await submit(orderApi.createGuest, {
         fullName:       form.fullName.trim(),
         phone:          form.phone.trim(),
         email:          form.email.trim() || undefined,
@@ -523,16 +548,20 @@ function GuestCartView() {
         paymentMethod:  form.paymentMethod,
         shippingMethod: form.shippingMethod,
         notes:          form.notes.trim() || undefined,
-        items:          items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+        items:          lines.map(({ item, variantId }) => ({ productId: item.productId, variantId, quantity: item.quantity })),
       });
+      if (!res) return;
       guestCart.clear();
       setItems([]);
       setPlacedOrder({ orderNumber: (res as { orderNumber?: string }).orderNumber ?? "" });
       toast.success("Đặt hàng thành công!", `Mã đơn: ${(res as { orderNumber?: string }).orderNumber ?? ""}`);
     } catch (e) {
-      setOrderError(getApiErrorMessage(e, "Không thể đặt hàng. Vui lòng thử lại."));
-    } finally {
-      setPlacing(false);
+      const failure = commerceError(e);
+      setOrderError(failure.message);
+      if (failure.refresh) {
+        setStep("cart");
+        setRefresh(n => n + 1);
+      }
     }
   };
 
@@ -572,19 +601,13 @@ function GuestCartView() {
     );
   }
 
+  if (loadError) return <div className="p-8 text-center" role="alert">Không thể tải giỏ hàng.
+    <button className="ml-3 underline" onClick={() => setRefresh(n => n + 1)}>Thử lại</button>
+  </div>;
+
   // ── Giỏ trống ─────────────────────────────────────────────────────────────
-  if (!loading && items.length === 0) {
-    return (
-      <div className="mx-auto max-w-lg px-4 py-20 text-center">
-        <div className="mb-4 text-6xl">🛒</div>
-        <h1 className="font-outfit text-2xl font-bold text-gray-900 dark:text-white">Giỏ hàng trống</h1>
-        <p className="mt-3 text-theme-sm text-gray-500">Hãy chọn sản phẩm để bắt đầu mua sắm.</p>
-        <Link to="/products"
-          className="mt-6 inline-flex h-11 items-center rounded-xl bg-brand-500 px-6 text-theme-sm font-semibold text-white hover:bg-brand-600">
-          Khám phá sản phẩm
-        </Link>
-      </div>
-    );
+  if (!loading && items.length === 0 && !orderError) {
+    return <EmptyBag />;
   }
 
   return (
@@ -595,20 +618,12 @@ function GuestCartView() {
         title="Đặt hàng không thành công"
         message={orderError}
       />
-      <div className="mb-6 flex items-center justify-between gap-3">
-        <h1 className="font-outfit text-2xl font-bold text-gray-900 dark:text-white">
-          {step === "cart" ? "Giỏ hàng" : "Thanh toán"}
-        </h1>
-        <Link to="/auth/login" state={{ from: "/cart" }}
-          className="text-theme-sm font-semibold text-brand-500 hover:text-brand-600">
-          Đăng nhập để nhận ưu đãi →
-        </Link>
-      </div>
+      <SectionTitle label={step === "cart" ? "01 / Kiểm tra sản phẩm" : "02 / Xác nhận đơn hàng"}
+        title={step === "cart" ? "Giỏ hàng" : "Thanh toán"} />
 
       {/* Banner gợi ý đăng nhập */}
       <div className="mb-6 rounded-2xl border border-brand-200 bg-brand-50 p-4 text-theme-sm text-brand-700 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-300">
-        🎁 <strong>Đăng nhập / đăng ký</strong> để dùng ví, tích điểm thành viên, áp coupon dành riêng.
-        Bạn vẫn có thể đặt hàng với tư cách khách — chúng tôi chỉ cần SĐT & địa chỉ để giao hàng.
+        <Link to="/auth/login" state={{ from: "/cart" }} className="font-bold underline underline-offset-2">Đăng nhập</Link> để dùng ví và tích điểm. Bạn cũng có thể đặt hàng với tư cách khách.
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
@@ -623,15 +638,13 @@ function GuestCartView() {
                   ))}
                 </div>
               ) : (
-                items.map((it, idx) => {
-                  const p = products[it.productId];
-                  const unitPrice = computeUnitPrice(p);
+                lines.map(({item: it, product: p, unitPrice, variant, listPrice, image, reason}, idx) => {
                   return (
-                    <div key={it.productId}
+                    <div key={it.productId + ":" + (it.variantId ?? "default")}
                       className={cn("flex items-start gap-4 p-4", idx > 0 && "border-t border-gray-100 dark:border-gray-800")}>
                       <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-gray-100 dark:bg-gray-800">
                         <img
-                          src={p?.mainImageUrl ? getImageUrl(p.mainImageUrl) : IMAGE_PLACEHOLDER}
+                          src={getImageUrl(image) || IMAGE_PLACEHOLDER}
                           onError={(e) => { (e.target as HTMLImageElement).src = IMAGE_PLACEHOLDER; }}
                           alt={p?.name ?? ""} className="h-full w-full object-cover" />
                       </div>
@@ -640,26 +653,28 @@ function GuestCartView() {
                           className="line-clamp-2 text-theme-sm font-semibold text-gray-900 hover:text-brand-500 dark:text-white">
                           {p?.name ?? `Sản phẩm #${it.productId}`}
                         </Link>
+                        {variant && <p className="text-sm">{variant.name || variant.sku}</p>}
+                        {reason && <p className="text-sm text-error-500">{reason}</p>}
                         <p className="mt-1 text-theme-sm font-bold text-brand-600">
-                          {formatVND(unitPrice)}
-                          {p?.discount ? (
-                            <span className="ml-2 text-theme-xs text-gray-400 line-through">{formatVND(p.price)}</span>
+                          {unitPrice != null && formatVND(unitPrice)}
+                          {listPrice != null && unitPrice != null && listPrice > unitPrice ? (
+                            <span className="ml-2 text-theme-xs text-gray-400 line-through">{formatVND(listPrice)}</span>
                           ) : null}
                         </p>
                         <div className="mt-2 flex items-center gap-3">
                           <div className="flex items-center rounded-lg border border-gray-200 dark:border-gray-700">
-                            <button onClick={() => updateQty(it.productId, it.quantity - 1)}
+                            <button onClick={() => updateQty(it, it.quantity - 1)}
                               className="flex h-8 w-8 items-center justify-center text-gray-500 hover:text-brand-500">−</button>
                             <span className="w-10 text-center text-theme-sm font-semibold">{it.quantity}</span>
-                            <button onClick={() => updateQty(it.productId, it.quantity + 1)}
+                            <button onClick={() => updateQty(it, it.quantity + 1)}
                               className="flex h-8 w-8 items-center justify-center text-gray-500 hover:text-brand-500">+</button>
                           </div>
-                          <button onClick={() => updateQty(it.productId, 0)}
+                          <button onClick={() => updateQty(it, 0)}
                             className="text-theme-xs text-error-500 hover:underline">Xóa</button>
                         </div>
                       </div>
                       <div className="text-right text-theme-sm font-bold text-gray-900 dark:text-white">
-                        {formatVND(unitPrice * it.quantity)}
+                        {unitPrice != null && formatVND(unitPrice * it.quantity)}
                       </div>
                     </div>
                   );
@@ -730,13 +745,13 @@ function GuestCartView() {
 
           {step === "cart" ? (
             <button onClick={() => setStep("checkout")}
-              disabled={items.length === 0}
+              disabled={blocked}
               className="mt-3 h-11 w-full rounded-xl bg-brand-500 text-theme-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50">
               Tiếp tục thanh toán →
             </button>
           ) : (
             <>
-              <button onClick={() => void placeOrder()} disabled={placing}
+              <button onClick={() => void placeOrder()} disabled={placing || blocked}
                 className="mt-3 h-11 w-full rounded-xl bg-brand-500 text-theme-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50">
                 {placing ? "Đang đặt..." : "Đặt hàng"}
               </button>

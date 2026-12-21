@@ -7,6 +7,13 @@ const vndFormatter = new Intl.NumberFormat("vi-VN", {
 export const formatVND = (value: number | null | undefined) =>
   vndFormatter.format(value ?? 0);
 
+const discountFormatter = new Intl.NumberFormat("vi-VN", {
+  maximumFractionDigits: 1,
+});
+
+export const formatDiscount = (percent: number) =>
+  `${discountFormatter.format(percent)}%`;
+
 const dateFormatter = new Intl.DateTimeFormat("vi-VN", {
   day: "2-digit",
   month: "2-digit",

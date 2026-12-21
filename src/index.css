@@ -286,22 +286,21 @@
   animation: cart-bounce 0.38s ease-out forwards;
 }
 
-/* ── Toast animations ─────────────────────────────────────────────────── */
-@keyframes shrink {
-  from { transform: scaleX(1); }
-  to   { transform: scaleX(0); }
+html:has(.notification-dialog[open]) {
+  overflow: hidden;
 }
-
-@keyframes slide-in-from-right-8 {
-  from { transform: translateX(2rem); opacity: 0; }
-  to   { transform: translateX(0);    opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .notification-dialog[open] {
+    animation: popup-enter 180ms ease-out;
+  }
+  @keyframes popup-enter {
+    from { opacity: 0; transform: translateY(8px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+  }
 }
 
 @utility animate-in {
   animation-fill-mode: both;
-}
-@utility slide-in-from-right-8 {
-  animation-name: slide-in-from-right-8;
 }
 @utility fade-in {
   animation-name: fade-in;

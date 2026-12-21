@@ -1,11 +1,22 @@
 import { apiClient, API_V1, unwrap } from "./client";
 import type {
   ApiResponse,
+  CartItem,
   CartSummary,
   ShoppingCart,
 } from "./types";
 
-const BASE = `${API_V1}/shoppingcart`;
+const BASE = `${API_V1}/ShoppingCart`;
+
+type CartLine = Pick<CartItem, "productId" | "variantId" | "quantity">;
+export interface MergeIssue {
+  productId: number;
+  variantId?: number | null;
+  requestedQuantity: number;
+  acceptedQuantity: number;
+  reason: string;
+}
+type MergeResult = { cart: ShoppingCart; issues: MergeIssue[] };
 
 export const cartApi = {
   get: () => unwrap(apiClient.get<ApiResponse<ShoppingCart>>(BASE)),
@@ -16,10 +27,14 @@ export const cartApi = {
   count: () =>
     unwrap(apiClient.get<ApiResponse<number>>(`${BASE}/count`)),
 
-  addItem: (productId: number, quantity: number) =>
+  merge: (items: CartLine[]) =>
+    unwrap(apiClient.post<ApiResponse<MergeResult>>(`${BASE}/merge`, items)),
+
+  addItem: (productId: number, quantity: number, variantId?: number | null) =>
     unwrap(
-      apiClient.post<ApiResponse<ShoppingCart>>(`${BASE}/items`, {
+      apiClient.post<ApiResponse<CartItem>>(`${BASE}/items`, {
         productId,
+        variantId: variantId ?? null,
         quantity,
       }),
     ),

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { brandApi } from "@/api/brand.api";
 import { productApi } from "@/api/product.api";
 import type { Brand } from "@/api/types";
+import { SectionTitle } from "@/components/common/StoreSections";
 
 interface BrandWithCount extends Brand {
   productCount: number;
@@ -19,7 +20,7 @@ export default function BrandsPage() {
 
   useEffect(() => {
     const load = async () => {
-      const raw = await brandApi.getActive();
+      const raw = await brandApi.getActive().catch(() => []);
       const withCounts = await Promise.all(
         raw.map(async (b) => {
           try {
@@ -40,24 +41,17 @@ export default function BrandsPage() {
 
   return (
     <div className="mx-auto max-w-screen-2xl px-4 py-12 md:px-8">
-      {/* ── Hero ── */}
-      <header className="mx-auto max-w-2xl text-center">
-        <h1 className="font-outfit text-3xl font-bold tracking-tight text-gray-900 dark:text-white md:text-4xl">
-          Thương hiệu chính hãng
-        </h1>
-        <p className="mx-auto mt-3 max-w-xl text-theme-sm leading-relaxed text-gray-500 dark:text-gray-400">
-          LaptopShop phân phối trực tiếp từ các nhà sản xuất laptop hàng đầu thế giới,
-          bảo hành chính hãng và đầy đủ hoá đơn VAT.
-        </p>
-        {!loading && brands.length > 0 && (
-          <div className="mt-6 flex items-center justify-center gap-8">
-            <Stat value={brands.length} label="Thương hiệu" />
-            <span className="h-8 w-px bg-gray-200 dark:bg-gray-700" />
-            <Stat value={totalProducts} label="Sản phẩm chính hãng" />
-          </div>
-        )}
-      </header>
-
+      <SectionTitle label="Bộ sưu tập" title="Thương hiệu laptop" image="popout/studio">
+        <p>Chọn hãng để xem các dòng máy, cấu hình và giá bán tại LaptopShop.</p>
+      </SectionTitle>
+      {!loading && brands.length > 0 && (
+        <div className="flex items-center justify-center gap-8">
+          <Stat value={brands.length} label="Thương hiệu" />
+          <span className="h-8 w-px bg-gray-200 dark:bg-gray-700" />
+          <Stat value={totalProducts} label="Sản phẩm" />
+        </div>
+      )}
+      {!loading && !brands.length && <p className="text-center">Hiện chưa có thương hiệu để hiển thị.</p>}
       {/* ── Grid ── */}
       <div className="mt-12 grid gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
         {loading

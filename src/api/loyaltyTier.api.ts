@@ -18,6 +18,22 @@ export interface UpdateLoyaltyTierDto {
   isActive?: boolean;
 }
 
+export interface MyLoyalty {
+  tierId: number;
+  tierName: string;
+  totalPoints: number;
+  lifetimeSpend: number;
+  discountPercent: number;
+  pointsMultiplier: number;
+  nextTierName?: string | null;
+  nextTierMinSpend?: number | null;
+  amountToNextTier?: number | null;
+}
+
+export const loyaltyApi = {
+  getMine: () => unwrap(apiClient.get<ApiResponse<MyLoyalty>>(`${API_V1}/loyalty/me`)),
+};
+
 const BASE = `${API_V1}/loyaltytiers`;
 
 export const loyaltyTierApi = {

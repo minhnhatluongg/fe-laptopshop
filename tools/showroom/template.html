@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#150b04">
+<title>Showroom 3D · LaptopShop</title>
+<link rel="icon" href="{{mark}}">
+<style>
+{{fonts}}
+{{css}}
+</style>
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+ <symbol id="chev" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+ <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v18m-7-7 7 7 7-7"/></symbol>
+</svg>
+<main class="stage">
+  <div id="plate"></div>
+  <canvas id="film" width="1280" height="720" aria-hidden="true"></canvas>
+  <div class="shade"></div>
+  <div class="scene">
+    <div class="sign" id="signA">LaptopShop<small>Showroom 3D</small></div>
+    <div class="sign" id="signB">Khu<br>sáng tạo</div>
+    <div id="wall">Sắc màu<br>bứt phá.</div>
+    <section id="zone" class="glass">
+      <h3>Góc<br>sáng tạo</h3>
+      <p>Thử độ sâu màu trên màn hình OLED, phóng to từng chi tiết và chọn máy cho dự án tiếp theo.</p>
+      <div class="more"><div><span class="sub">Trải nghiệm tại LaptopShop</span></div></div>
+      <div class="actions"><button class="pill" data-time="7.12">Chọn máy</button><a class="pill outline" href="/contact">Hỏi tư vấn</a></div>
+    </section>
+    <section id="plans" aria-label="Ba dòng laptop">
+      <article class="plan glass">
+        <button class="ph" data-model="sky" aria-label="Xoay MacBook Air 360°"><img src="{{sky}}" alt="Laptop mỏng nhẹ"></button>
+        <h4>Di động</h4><span class="sub">MacBook Air</span>
+        <p>Gọn nhẹ khi mang theo, từ giảng đường đến văn phòng.</p>
+        <a class="pill" href="/products?search=MacBook%20Air">Xem MacBook Air</a>
+      </article>
+      <article class="plan glass">
+        <button class="ph" data-model="amber" aria-label="Xoay ASUS Zenbook 360°"><img src="{{amber}}" alt="Laptop sáng tạo"></button>
+        <h4>Sáng tạo</h4><span class="sub">ASUS Zenbook</span>
+        <p>Màn hình OLED cho từng nét vẽ và từng khung hình.</p>
+        <a class="pill outline" href="/products?search=Zenbook">Xem Zenbook</a>
+      </article>
+      <article class="plan glass">
+        <button class="ph" data-model="dragon" aria-label="Xoay MSI Katana 360°"><img src="{{dragon}}" alt="Laptop chơi game"></button>
+        <h4>Gaming</h4><span class="sub">MSI Katana</span>
+        <p>Đồ họa rời cho những màn đua tốc độ và trận đấu dài.</p>
+        <a class="pill" href="/products?search=Katana">Xem MSI Katana</a>
+      </article>
+    </section>
+  </div>
+  <div id="hero">
+    <h1>Chạm<br>tương<br>lai<span>.</span></h1>
+  </div>
+  <section id="over">
+    <div id="s1"><h2>Máy hợp bạn<span>.</span><br>Việc đúng ý<span>.</span></h2><a class="pill outline" href="/products">Khám phá tất cả laptop</a></div>
+    <div id="s2"><p>Bạn đã tìm được chiếc máy<br>muốn thử tận tay?</p><h2>Ghé LaptopShop</h2><a href="/contact" class="pill">Liên hệ tư vấn</a></div>
+  </section>
+</main>
+<header>
+  <a class="brand" aria-label="LaptopShop" href="/"><img alt="" src="{{mark}}"><b>Laptop<br><span>Shop</span></b></a>
+  <nav>
+    <a href="/">Trang chủ</a>
+    <details><summary>Showroom <svg><use href="#chev"/></svg></summary>
+      <div class="glass menu"><button data-time="0">Lối vào</button><button data-time="4.9">Góc sáng tạo</button><button data-time="7.12">Ba dòng laptop</button><button data-time="8.96">Toàn cảnh</button></div>
+    </details>
+    <details><summary>Thương hiệu <svg><use href="#chev"/></svg></summary><div class="glass menu brands">{{brands}}</div></details>
+    <a href="/sale">Khuyến mãi</a><a href="/about">Giới thiệu</a><a href="/contact">Liên hệ</a>
+  </nav>
+  <div class="right">
+    <a href="/auth/login">Đăng nhập</a>
+    <a href="/products" aria-label="Tìm laptop" class="search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5.5 5.5"/></svg></a>
+    <a class="pill" href="/products">Xem sản phẩm</a>
+  </div>
+</header>
+<div id="arrows"><button aria-label="Thông điệp trước"><svg><use href="#chev"/></svg></button><button aria-label="Thông điệp tiếp"><svg><use href="#chev"/></svg></button></div>
+<div id="dots"><button aria-label="Thông điệp 1"></button><button aria-label="Thông điệp 2"></button></div>
+<button class="dot" id="next" aria-label="Đến phần tiếp theo"><span>Cuộn để khám phá</span><svg><use href="#down"/></svg></button>
+<div id="track"></div>
+<dialog id="turntable" aria-labelledby="model-title">
+  <form method="dialog"><strong id="model-title"></strong><button aria-label="Đóng">×</button></form>
+  <div id="mount"></div>
+  <small>Mô hình 3D minh họa</small>
+</dialog>
+<script type="application/octet-stream" id="model-script">{{viewer}}</script>
+<script>
+{{main}}
+</script>
+<script type="application/octet-stream" id="codec">{{library}}</script>
+<script type="application/octet-stream" id="movie">{{movie}}</script>
+<script>
+{{film}}
+</script>
+<!--
+{{credits}}
+-->
+</body></html>
